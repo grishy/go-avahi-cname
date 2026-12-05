@@ -24,7 +24,8 @@ func listenMDNS(ctx context.Context) (*net.UDPConn, error) {
 	conn, err := net.ListenMulticastUDP("udp4", nil, mdnsGroup)
 	if errors.Is(err, syscall.EADDRINUSE) {
 		return nil, fmt.Errorf("listen on UDP port 5353: %w "+
-			"(Avahi must share the port: set disallow-other-stacks=no in avahi-daemon.conf)", err)
+			"(Avahi must share the port: set disallow-other-stacks=no in avahi-daemon.conf; "+
+			"on FreeBSD, also run the tool as the Avahi user)", err)
 	}
 	if err != nil {
 		return nil, fmt.Errorf("listen on UDP port 5353: %w", err)

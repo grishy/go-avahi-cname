@@ -51,9 +51,10 @@ any.myhost.local    ─┘
   tool exits. Docker or systemd starts it again, and it continues with the
   correct name.
 - **Linux on x86 and ARM.** There are binaries and images for 386, amd64, armv6,
-  armv7 and arm64: from a Raspberry Pi Zero to a server.
-- **Install it as you prefer:** Docker, a binary with systemd, a Nix flake with
-  a NixOS module, or `go install`.
+  armv7 and arm64: from a Raspberry Pi Zero to a server. FreeBSD has binaries
+  for amd64 and arm64.
+- **Install it as you prefer:** Docker, a binary with systemd, FreeBSD rc.d, a
+  Nix flake with a NixOS module, or `go install`.
 
 These projects use go-avahi-cname in production:
 [PlanktoScope](https://github.com/PlanktoScope/PlanktoScope) (scientific imaging
@@ -271,6 +272,60 @@ sudo systemctl enable --now go-avahi-cname
 `Requires=` restarts the tool when Avahi restarts. Do not use `DynamicUser=yes`:
 the D-Bus daemon of Debian and Ubuntu rejects such users.
 
+### FreeBSD
+
+Run these commands as root. Install and start Avahi:
+
+```sh
+pkg install avahi-app
+sysrc dbus_enable=YES avahi_daemon_enable=YES
+service dbus start
+service avahi-daemon start
+```
+
+Download the FreeBSD binary from
+[Releases](https://github.com/grishy/go-avahi-cname/releases) to
+`/usr/local/bin/go-avahi-cname`. Then create
+`/usr/local/etc/rc.d/go_avahi_cname`:
+
+```sh
+#!/bin/sh
+
+# PROVIDE: go_avahi_cname
+# REQUIRE: avahi_daemon
+# KEYWORD: shutdown
+
+. /etc/rc.subr
+
+name=go_avahi_cname
+rcvar=go_avahi_cname_enable
+load_rc_config $name
+: ${go_avahi_cname_enable:=NO}
+: ${go_avahi_cname_args:=subdomain}
+
+pidfile=/var/run/${name}.pid
+command=/usr/sbin/daemon
+command_args="-r -R 5 -u avahi -S -T ${name} -P ${pidfile} /usr/local/bin/go-avahi-cname ${go_avahi_cname_args}"
+
+run_rc_command "$1"
+```
+
+```sh
+chmod 0555 /usr/local/etc/rc.d/go_avahi_cname
+sysrc go_avahi_cname_enable=YES
+service go_avahi_cname start
+```
+
+`daemon -r` starts the tool again after it exits. The tool runs as the user
+`avahi`, because FreeBSD lets only the same user or root share port 5353 with
+Avahi. The log is in `/var/log/messages`. For the `cname` mode, set the
+command and the names, and restart the service:
+
+```sh
+sysrc go_avahi_cname_args="cname git photos"
+service go_avahi_cname restart
+```
+
 ### Nix and NixOS
 
 Try it without installation:
@@ -379,8 +434,8 @@ in `/etc/avahi/avahi-daemon.conf` on the server helps
 - `--version` prints one line.
 - The container runs as the user `nobody` (65534), not as root.
 - `--ttl 0` and `--interval 0` are errors.
-- Release binaries are for Linux only. The macOS binaries did not work, because
-  macOS has no Avahi.
+- Release binaries are for Linux and FreeBSD. There are no macOS binaries: they
+  did not work, because macOS has no Avahi.
 
 ## Contributing
 

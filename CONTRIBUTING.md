@@ -75,7 +75,7 @@ binaries and the image.
    git push origin vX.Y.Z
    ```
 
-3. The `release` workflow runs GoReleaser. GoReleaser builds the Linux
+3. The `release` workflow runs GoReleaser. GoReleaser builds the Linux and FreeBSD
    binaries, creates the GitHub release, and pushes the multi-platform image to
    GHCR. It does not tag a prerelease as `latest`.
 

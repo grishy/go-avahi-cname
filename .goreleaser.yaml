@@ -18,6 +18,7 @@ builds:
       - -X main.version={{.Tag}}
     goos:
       - linux
+      - freebsd
     goarch:
       - "386"
       - "amd64"
@@ -26,6 +27,12 @@ builds:
     goarm:
       - "6"
       - "7"
+    ignore:
+      # FreeBSD: only the 64-bit platforms.
+      - goos: freebsd
+        goarch: "386"
+      - goos: freebsd
+        goarch: arm
     mod_timestamp: "{{ .CommitTimestamp }}"
 
 dockers_v2:
