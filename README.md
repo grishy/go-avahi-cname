@@ -166,7 +166,7 @@ go-avahi-cname cname git photos.local.
   dot, it becomes `photos.local.myhost.local`.
 
 The names stay until the tool stops. Every 5 minutes (`--interval`), the tool
-updates them in Avahi.
+checks that Avahi still has them. If not, the tool stops.
 
 ## Options
 
@@ -174,7 +174,7 @@ updates them in Avahi.
 | --------------- | ----------- | -------------------- | --------- | --------------------------------------------------------- |
 | `--ttl`         | `TTL`       | `600`                | both      | Seconds that clients can keep a record in their cache     |
 | `--fqdn`        | `FQDN`      | host name from Avahi | both      | Domain for the names, for example `lab.local`. The names still point to the host |
-| `--interval`    | `INTERVAL`  | `300`                | `cname`   | Seconds between updates of the records in Avahi           |
+| `--interval`    | `INTERVAL`  | `300`                | `cname`   | Seconds between checks of the records in Avahi            |
 | `--debug`, `-d` | `DEBUG`     | `false`              | both      | Show each step in the log                                 |
 
 The environment variables are useful in Docker. Run
@@ -256,6 +256,7 @@ After=avahi-daemon.service
 [Service]
 ExecStart=/usr/local/bin/go-avahi-cname subdomain
 Restart=on-failure
+RestartSec=5
 User=go-avahi-cname
 
 [Install]

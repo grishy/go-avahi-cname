@@ -2,6 +2,7 @@ self:
 {
   config,
   lib,
+  options,
   pkgs,
   ...
 }:
@@ -33,11 +34,25 @@ in
 
   config = lib.mkIf cfg.enable {
     # The tool adds records through D-Bus as a user. Avahi on NixOS refuses this by default.
+    # NixOS 25.11 has only the publish options. Later versions replace them with settings.
     services.avahi = {
       enable = true;
-      publish.enable = true;
-      publish.userServices = true;
-    };
+    }
+    // (
+      if options.services.avahi ? settings then
+        {
+          settings.publish = {
+            disable-publishing = false;
+            disable-user-service-publishing = false;
+            publish-addresses = true;
+          };
+        }
+      else
+        {
+          publish.enable = true;
+          publish.userServices = true;
+        }
+    );
 
     # Not DynamicUser: dbus-daemon rejects dynamic users.
     users.users.go-avahi-cname = {
@@ -54,6 +69,7 @@ in
       serviceConfig = {
         ExecStart = "${lib.getExe cfg.package} ${lib.escapeShellArgs cfg.args}";
         Restart = "on-failure";
+        RestartSec = 5;
         User = "go-avahi-cname";
         Group = "go-avahi-cname";
       };

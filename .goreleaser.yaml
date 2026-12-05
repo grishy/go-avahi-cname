@@ -15,7 +15,7 @@ builds:
       - -trimpath
     ldflags:
       - -w -s
-      - -X main.version={{.Version}}
+      - -X main.version={{.Tag}}
     goos:
       - linux
     goarch:

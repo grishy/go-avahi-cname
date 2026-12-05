@@ -23,7 +23,7 @@ func Cname() *cli.Command {
 				Name:      "interval",
 				Value:     300,
 				Sources:   cli.EnvVars("INTERVAL"),
-				Usage:     "time in seconds between updates of the records in Avahi",
+				Usage:     "time in seconds between checks of the records in Avahi",
 				Validator: positive,
 			},
 			fqdnFlag("domain to add to each name that does not end with a dot"),
@@ -53,7 +53,8 @@ func runCname(ctx context.Context, c *cli.Command) error {
 	ctx = publisher.Watch(ctx)
 	slog.Info("publishing CNAMEs", "cnames", cnames, "target", publisher.Fqdn(), "ttl", ttl, "interval", interval)
 
-	// The first call registers the records. Each next call updates them.
+	// The first call registers the records. Avahi keeps them, and sends nothing
+	// for the next calls. A next call only finds a lost registration.
 	// An error or an Avahi change stops the command.
 	ticker := time.NewTicker(interval)
 	defer ticker.Stop()
