@@ -81,7 +81,7 @@ func runSubdomain(ctx context.Context, c *cli.Command) error {
 
 // matchingQuestionNames returns the questions for subdomains of fqdn.
 func matchingQuestionNames(fqdn string, questions []dns.Question) []string {
-	suffix := strings.ToLower("." + fqdn)
+	suffix := strings.ToLower("." + dns.Fqdn(fqdn))
 	names := make([]string, 0, len(questions))
 
 	for _, question := range questions {

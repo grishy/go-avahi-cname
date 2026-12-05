@@ -76,6 +76,14 @@ func TestMatchingQuestionNames(t *testing.T) {
 			want: []string{"a.b.c.lab.local."},
 		},
 		{
+			name: "fqdn without the trailing dot matches",
+			fqdn: "lab.local",
+			question: []dns.Question{
+				{Name: "svc.lab.local.", Qtype: dns.TypeA, Qclass: dns.ClassINET},
+			},
+			want: []string{"svc.lab.local."},
+		},
+		{
 			name: "fqdn with upper case letters matches lower case question",
 			fqdn: "Lab.Local.",
 			question: []dns.Question{
