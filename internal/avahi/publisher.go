@@ -35,6 +35,7 @@ type cnameRegistration struct {
 type Publisher struct {
 	busConn     *dbus.Conn
 	avahiServer dbus.BusObject
+	avahiOwner  string // The unique bus name of Avahi. Only it sends Avahi signals.
 	signals     chan *dbus.Signal
 
 	fqdn        string
@@ -69,6 +70,7 @@ func newPublisher(registrationLimit int) (*Publisher, error) {
 	// Avahi also sends the EntryGroup signals of this connection to it.
 	err = errors.Join(
 		busConn.AddMatchSignal(
+			dbus.WithMatchSender(avahiService),
 			dbus.WithMatchInterface(serverInterface),
 			dbus.WithMatchMember("StateChanged"),
 		),
@@ -94,6 +96,15 @@ func newPublisher(registrationLimit int) (*Publisher, error) {
 	}
 	slog.Debug("got FQDN from Avahi", "fqdn", avahiFQDN)
 
+	// Any bus client can send a signal with the Avahi interface. The bus sets
+	// the sender, so the sender tells the real signals from the others.
+	var avahiOwner string
+	err = busConn.BusObject().Call("org.freedesktop.DBus.GetNameOwner", 0, avahiService).Store(&avahiOwner)
+	if err != nil {
+		_ = busConn.Close()
+		return nil, fmt.Errorf("failed to get the bus name of Avahi: %w", err)
+	}
+
 	fqdn := dns.Fqdn(avahiFQDN)
 
 	// CNAME RDATA contains the target hostname in DNS wire format,
@@ -110,6 +121,7 @@ func newPublisher(registrationLimit int) (*Publisher, error) {
 	return &Publisher{
 		busConn:     busConn,
 		avahiServer: avahiServer,
+		avahiOwner:  avahiOwner,
 		signals:     signals,
 
 		fqdn:        fqdn,
@@ -137,7 +149,7 @@ func (p *Publisher) Watch(ctx context.Context) context.Context {
 				if !ok {
 					return // Close was called.
 				}
-				if avahiChanged(sig) {
+				if avahiChanged(sig, p.avahiOwner) {
 					slog.Debug("Avahi changed", "signal", sig.Name, "body", sig.Body)
 					cancel(ErrAvahiChanged)
 					return
@@ -156,18 +168,24 @@ func ChangeErr(ctx context.Context) error {
 	return nil
 }
 
+// IsInvalidName tells if Avahi refused a name because it is not valid.
+func IsInvalidName(err error) bool {
+	var dbusErr dbus.Error
+	return errors.As(err, &dbusErr) && dbusErr.Name == "org.freedesktop.Avahi.InvalidDomainNameError"
+}
+
 // avahiChanged tells if sig starts a change that makes the registrations invalid.
 // The signal that ends the change is ignored, so that a new process that starts
 // during the change does not stop again.
-func avahiChanged(sig *dbus.Signal) bool {
+func avahiChanged(sig *dbus.Signal, avahiOwner string) bool {
 	switch sig.Name {
 	case serverInterface + ".StateChanged":
 		// Avahi changes state only for a new host name or a name collision.
 		const serverRunning = int32(2)
-		return len(sig.Body) == 0 || sig.Body[0] != serverRunning
+		return sig.Sender == avahiOwner && (len(sig.Body) == 0 || sig.Body[0] != serverRunning)
 	case "org.freedesktop.DBus.NameOwnerChanged":
 		// The body is name, old owner, new owner. No old owner: Avahi starts.
-		return len(sig.Body) < 2 || sig.Body[1] != ""
+		return sig.Sender == "org.freedesktop.DBus" && (len(sig.Body) < 2 || sig.Body[1] != "")
 	}
 	return false
 }

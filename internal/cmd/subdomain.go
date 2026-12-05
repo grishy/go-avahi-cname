@@ -68,12 +68,17 @@ func runSubdomain(ctx context.Context, c *cli.Command) error {
 			continue
 		}
 
-		names := matchingQuestionNames(fqdn, msg.Question)
-		if len(names) == 0 {
-			continue
-		}
-		if err = publisher.PublishCNAMES(names, ttl); err != nil {
-			return err
+		for _, name := range matchingQuestionNames(fqdn, msg.Question) {
+			err = publisher.PublishCNAMES([]string{name}, ttl)
+			if avahi.IsInvalidName(err) {
+				// Names come from the network. Avahi refuses some of them,
+				// for example a name with a space or with bytes that are not UTF-8.
+				slog.Debug("skip name that Avahi refuses", "name", name, "error", err)
+				continue
+			}
+			if err != nil {
+				return err
+			}
 		}
 	}
 }

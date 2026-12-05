@@ -407,6 +407,47 @@ func TestWatchEndsOnHostNameChange(t *testing.T) {
 	}
 }
 
+func TestWatchIgnoresSignalsFromOtherClients(t *testing.T) {
+	publisher, err := NewPublisher()
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(publisher.Close)
+	ctx := publisher.Watch(t.Context())
+
+	other, err := dbus.ConnectSystemBus()
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = other.Close() })
+
+	const serverCollision = int32(3)
+	if err = other.Emit("/", serverInterface+".StateChanged", serverCollision, ""); err != nil {
+		t.Fatal(err)
+	}
+	// A signal with a destination does not go through the match rules.
+	ownerChanged := &dbus.Message{
+		Type: dbus.TypeSignal,
+		Headers: map[dbus.HeaderField]dbus.Variant{
+			dbus.FieldPath:        dbus.MakeVariant(dbus.ObjectPath("/org/freedesktop/DBus")),
+			dbus.FieldInterface:   dbus.MakeVariant("org.freedesktop.DBus"),
+			dbus.FieldMember:      dbus.MakeVariant("NameOwnerChanged"),
+			dbus.FieldDestination: dbus.MakeVariant(publisher.busConn.Names()[0]),
+			dbus.FieldSignature:   dbus.MakeVariant(dbus.SignatureOf("", "", "")),
+		},
+		Body: []any{avahiService, publisher.avahiOwner, ""},
+	}
+	if call := other.Send(ownerChanged, nil); call.Err != nil {
+		t.Fatal(call.Err)
+	}
+
+	select {
+	case <-ctx.Done():
+		t.Fatalf("Watch ended on a signal from another client: %v", context.Cause(ctx))
+	case <-time.After(time.Second):
+	}
+}
+
 // setHostName changes the Avahi host name and waits until Avahi runs again.
 func setHostName(t *testing.T, server dbus.BusObject, name string) {
 	t.Helper()
@@ -466,6 +507,8 @@ func TestPublisherCLI(t *testing.T) {
 			})
 
 			assertMulticastCNAME(t, "first.cli.local.", fqdn)
+			// Avahi refuses these names. The subdomain mode must skip them and continue.
+			sendMulticastQueries(t, `\000.cli.local.`, `\195.cli.local.`, `a\ b.cli.local.`)
 			assertMulticastCNAME(t, "second.cli.local.", fqdn)
 			time.Sleep(1100 * time.Millisecond) // Cross the static mode's refresh interval.
 			assertMulticastCNAME(t, "first.cli.local.", fqdn)
@@ -511,6 +554,28 @@ func assertCNAME(t *testing.T, address, name, target string) uint32 {
 
 	t.Errorf("missing CNAME %s -> %s: %s", name, target, response)
 	return 0
+}
+
+func sendMulticastQueries(t *testing.T, names ...string) {
+	t.Helper()
+
+	conn, err := net.DialUDP("udp4", nil, &net.UDPAddr{IP: net.IPv4(224, 0, 0, 251), Port: 5353})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close()
+
+	for _, name := range names {
+		query := new(dns.Msg)
+		query.SetQuestion(name, dns.TypeA)
+		packet, packErr := query.Pack()
+		if packErr != nil {
+			t.Fatal(packErr)
+		}
+		if _, err = conn.Write(packet); err != nil {
+			t.Fatal(err)
+		}
+	}
 }
 
 //nolint:gocognit // Keep multicast retries, deadlines, and reply filtering together.
