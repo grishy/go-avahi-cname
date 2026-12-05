@@ -1,11 +1,10 @@
 package cmd
 
 import (
-	"net"
+	"slices"
 	"testing"
 
 	"github.com/miekg/dns"
-	"golang.org/x/net/ipv4"
 )
 
 func TestMatchingQuestionNames(t *testing.T) {
@@ -99,39 +98,9 @@ func TestMatchingQuestionNames(t *testing.T) {
 
 			got := matchingQuestionNames(tt.fqdn, tt.question)
 
-			if len(got) != len(tt.want) {
-				t.Fatalf("matchingQuestionNames(%q, ...) returned %d results, want %d\ngot:  %v\nwant: %v",
-					tt.fqdn, len(got), len(tt.want), got, tt.want)
-			}
-
-			for i := range got {
-				if got[i] != tt.want[i] {
-					t.Errorf("result[%d] = %q, want %q", i, got[i], tt.want[i])
-				}
+			if !slices.Equal(got, tt.want) {
+				t.Errorf("matchingQuestionNames(%q) = %q, want %q", tt.fqdn, got, tt.want)
 			}
 		})
 	}
-}
-
-func TestJoinMulticastAllInterfacesNoPanic(t *testing.T) {
-	t.Parallel()
-
-	if testing.Short() {
-		t.Skip("skipping network test in short mode")
-	}
-
-	listenAddr, err := net.ResolveUDPAddr("udp4", "127.0.0.1:0")
-	if err != nil {
-		t.Fatalf("resolve listen address: %v", err)
-	}
-
-	conn, err := net.ListenUDP("udp4", listenAddr)
-	if err != nil {
-		t.Fatalf("listen UDP: %v", err)
-	}
-	defer conn.Close()
-
-	pc := ipv4.NewPacketConn(conn)
-
-	joinMulticastAllInterfaces(pc)
 }

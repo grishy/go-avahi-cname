@@ -36,7 +36,7 @@ func runSubdomain(ctx context.Context, c *cli.Command) error {
 
 	fqdn := c.String("fqdn")
 	if fqdn == "" {
-		fqdn = publisher.Fqdn()
+		fqdn = publisher.FQDN()
 	}
 	ttl := c.Uint32("ttl")
 
@@ -50,7 +50,7 @@ func runSubdomain(ctx context.Context, c *cli.Command) error {
 	// Close the socket when the context ends. This stops the blocked read.
 	context.AfterFunc(ctx, func() { _ = conn.Close() })
 
-	slog.Info("publishing CNAMEs for subdomains", "domain", fqdn, "target", publisher.Fqdn(), "ttl", ttl)
+	slog.Info("publishing CNAMEs for subdomains", "domain", fqdn, "target", publisher.FQDN(), "ttl", ttl)
 
 	buf := make([]byte, maxMDNSMessageSize)
 	for {

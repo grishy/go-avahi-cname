@@ -32,10 +32,6 @@ func listenMDNS(ctx context.Context) (*net.UDPConn, error) {
 	}
 
 	pc := ipv4.NewPacketConn(conn)
-	if err = pc.SetMulticastLoopback(true); err != nil {
-		slog.Debug("failed to set multicast loopback", "error", err)
-	}
-
 	joinMulticastAllInterfaces(pc)
 	go func() {
 		ticker := time.NewTicker(multicastRejoinInterval)

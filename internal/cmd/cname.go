@@ -45,13 +45,13 @@ func runCname(ctx context.Context, c *cli.Command) error {
 
 	fqdn := c.String("fqdn")
 	if fqdn == "" {
-		fqdn = publisher.Fqdn()
+		fqdn = publisher.FQDN()
 	}
 	cnames := fullNames(fqdn, c.Args().Slice())
 	ttl := c.Uint32("ttl")
 	interval := time.Duration(c.Uint32("interval")) * time.Second
 	ctx = publisher.Watch(ctx)
-	slog.Info("publishing CNAMEs", "cnames", cnames, "target", publisher.Fqdn(), "ttl", ttl, "interval", interval)
+	slog.Info("publishing CNAMEs", "cnames", cnames, "target", publisher.FQDN(), "ttl", ttl, "interval", interval)
 
 	// The first call registers the records. Avahi keeps them, and sends nothing
 	// for the next calls. A next call only finds a lost registration.

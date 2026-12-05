@@ -11,6 +11,7 @@ import (
 func TestAvahiChanged(t *testing.T) {
 	const (
 		serverRegistering = int32(1)
+		serverRunning     = int32(2)
 		serverCollision   = int32(3)
 		groupEstablished  = int32(2)
 		avahiOwner        = ":1.2"
@@ -50,7 +51,11 @@ func TestAvahiChanged(t *testing.T) {
 		},
 		{
 			name: "host name change ends",
-			sig:  &dbus.Signal{Sender: avahiOwner, Name: serverInterface + ".StateChanged", Body: []any{int32(2), ""}},
+			sig: &dbus.Signal{
+				Sender: avahiOwner,
+				Name:   serverInterface + ".StateChanged",
+				Body:   []any{serverRunning, ""},
+			},
 			want: false,
 		},
 		{
