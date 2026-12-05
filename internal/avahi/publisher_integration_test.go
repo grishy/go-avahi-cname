@@ -22,7 +22,7 @@ import (
 )
 
 // Run against an isolated Avahi daemon; see CONTRIBUTING.md.
-func TestPublishCNAMESPreservesRegistrations(t *testing.T) {
+func TestPublishCNAMEPreservesRegistrations(t *testing.T) {
 	address := os.Getenv("AVAHI_TEST_ADDRESS")
 	if address == "" {
 		t.Fatal("AVAHI_TEST_ADDRESS must point to an isolated Avahi daemon's UDP port 5353")
@@ -40,27 +40,19 @@ func TestPublishCNAMESPreservesRegistrations(t *testing.T) {
 	// Alternating packets and duplicate A/AAAA questions must not withdraw records
 	// or keep restarting Avahi's registration holdoff.
 	for range 30 {
-		for _, names := range [][]string{
-			{git, git},
-			{immich},
-			{"GIT." + publisher.Fqdn()},
-		} {
-			if err = publisher.PublishCNAMES(names, 600); err != nil {
-				t.Fatal(err)
-			}
-		}
+		publishAll(t, publisher, []string{git, git, immich, "GIT." + publisher.Fqdn()}, 600)
 		time.Sleep(50 * time.Millisecond)
 	}
 
 	// Invalid TTLs must not withdraw existing records or prevent a later retry.
 	retry := "retry." + publisher.Fqdn()
 	for _, name := range []string{git, retry} {
-		if err = publisher.PublishCNAMES([]string{name}, 0); err == nil {
+		if err = publisher.PublishCNAME(name, 0); err == nil {
 			t.Fatalf("expected rejection of TTL 0 for %s", name)
 		}
 	}
 
-	if err = publisher.PublishCNAMES([]string{retry}, 600); err != nil {
+	if err = publisher.PublishCNAME(retry, 600); err != nil {
 		t.Fatal(err)
 	}
 
@@ -98,9 +90,7 @@ func TestDynamicPublisherEvictsOldest(t *testing.T) {
 			strings.TrimSuffix(frequentlyQueriedName, "."),
 			name,
 		}
-		if err = publisher.PublishCNAMES(names, 600); err != nil {
-			t.Fatal(err)
-		}
+		publishAll(t, publisher, names, 600)
 		if i == 0 {
 			firstRegistrationGroup = publisher.registrations[firstRegisteredName].group
 		}
@@ -140,7 +130,7 @@ func TestDynamicPublisherEvictsOldest(t *testing.T) {
 		},
 	}
 	for _, invalid := range invalidRequests {
-		if err = publisher.PublishCNAMES([]string{invalid.name}, invalid.ttl); err == nil {
+		if err = publisher.PublishCNAME(invalid.name, invalid.ttl); err == nil {
 			t.Fatal("invalid input accepted")
 		}
 	}
@@ -149,7 +139,7 @@ func TestDynamicPublisherEvictsOldest(t *testing.T) {
 	}
 
 	// Eviction is temporary: a later query can register the name again.
-	if err = publisher.PublishCNAMES([]string{firstRegisteredName}, 600); err != nil {
+	if err = publisher.PublishCNAME(firstRegisteredName, 600); err != nil {
 		t.Fatal(err)
 	}
 
@@ -176,9 +166,7 @@ func TestExplicitPublisherKeepsNamesBeyondTTLAndDynamicLimit(t *testing.T) {
 		names[i] = fmt.Sprintf("static-%d.%s", i, publisher.Fqdn())
 	}
 
-	if err = publisher.PublishCNAMES(names, 1); err != nil {
-		t.Fatal(err)
-	}
+	publishAll(t, publisher, names, 1)
 
 	time.Sleep(2 * time.Second)
 	if len(publisher.registrations) != len(names) {
@@ -189,9 +177,7 @@ func TestExplicitPublisherKeepsNamesBeyondTTLAndDynamicLimit(t *testing.T) {
 	assertCNAME(t, address, names[len(names)-1], publisher.Fqdn())
 
 	// Existing registrations also accept a changed TTL without another Commit.
-	if err = publisher.PublishCNAMES(names, 600); err != nil {
-		t.Fatal(err)
-	}
+	publishAll(t, publisher, names, 600)
 	if ttl := assertCNAME(t, address, names[0], publisher.Fqdn()); ttl <= 1 {
 		t.Fatalf("TTL update did not reach Avahi: got %d", ttl)
 	}
@@ -206,7 +192,7 @@ func TestPublisherCloseAfterStateChanges(t *testing.T) {
 	t.Cleanup(publisher.Close)
 
 	name := "shutdown." + publisher.Fqdn()
-	if err = publisher.PublishCNAMES([]string{name}, 600); err != nil {
+	if err = publisher.PublishCNAME(name, 600); err != nil {
 		t.Fatal(err)
 	}
 	group := publisher.registrations[name].group
@@ -224,8 +210,8 @@ func TestPublisherCloseAfterStateChanges(t *testing.T) {
 			int32(-1),
 			uint32(0),
 			name,
-			AvahiDNSClassIn,
-			AvahiDNSTypeCName,
+			uint16(dns.ClassINET),
+			dns.TypeCNAME,
 			uint32(600),
 			publisher.targetRData,
 		).Err
@@ -287,7 +273,7 @@ func TestPublisherCloseAfterStateChanges(t *testing.T) {
 		t.Fatal("registration survived Close")
 	}
 
-	if err = publisher.PublishCNAMES([]string{name}, 600); err == nil {
+	if err = publisher.PublishCNAME(name, 600); err == nil {
 		t.Fatal("publication on a closed connection succeeded")
 	}
 }
@@ -362,13 +348,13 @@ func TestRejectedRecordReleasesGroup(t *testing.T) {
 	validTargetRData := publisher.targetRData
 	publisher.targetRData = []byte{0xff} // Force a real Avahi AddRecord rejection.
 	for range 1030 {
-		if err = publisher.PublishCNAMES([]string{name}, 600); err == nil {
+		if err = publisher.PublishCNAME(name, 600); err == nil {
 			t.Fatal("Avahi accepted invalid RDATA")
 		}
 	}
 
 	publisher.targetRData = validTargetRData
-	if err = publisher.PublishCNAMES([]string{name}, 600); err != nil {
+	if err = publisher.PublishCNAME(name, 600); err != nil {
 		t.Fatalf("rejected records leaked groups: %v", err)
 	}
 
@@ -385,7 +371,7 @@ func TestWatchEndsOnHostNameChange(t *testing.T) {
 	ctx := publisher.Watch(t.Context())
 
 	// Avahi sends the signals of this entry group to the publisher. They must not end ctx.
-	if err = publisher.PublishCNAMES([]string{"watch." + publisher.Fqdn()}, 600); err != nil {
+	if err = publisher.PublishCNAME("watch."+publisher.Fqdn(), 600); err != nil {
 		t.Fatal(err)
 	}
 	select {
@@ -459,6 +445,16 @@ func sendSignal(t *testing.T, conn *dbus.Conn, destination string, path dbus.Obj
 	}
 	if call := conn.Send(msg, nil); call.Err != nil {
 		t.Fatal(call.Err)
+	}
+}
+
+// publishAll publishes each name, as the cname command does.
+func publishAll(t *testing.T, publisher *Publisher, names []string, ttl uint32) {
+	t.Helper()
+	for _, name := range names {
+		if err := publisher.PublishCNAME(name, ttl); err != nil {
+			t.Fatal(err)
+		}
 	}
 }
 

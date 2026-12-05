@@ -59,8 +59,10 @@ func runCname(ctx context.Context, c *cli.Command) error {
 	ticker := time.NewTicker(interval)
 	defer ticker.Stop()
 	for {
-		if err = publisher.PublishCNAMES(cnames, ttl); err != nil {
-			return err
+		for _, cname := range cnames {
+			if err = publisher.PublishCNAME(cname, ttl); err != nil {
+				return err
+			}
 		}
 
 		select {

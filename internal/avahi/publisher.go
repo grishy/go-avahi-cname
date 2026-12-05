@@ -11,15 +11,10 @@ import (
 )
 
 const (
-	// AvahiDNSClassIn from  https://github.com/lathiat/avahi/blob/v0.8/avahi-common/defs.h#L343
-	AvahiDNSClassIn = uint16(0x01)
-	// AvahiDNSTypeCName from https://github.com/lathiat/avahi/blob/v0.8/avahi-common/defs.h#L331
-	AvahiDNSTypeCName = uint16(0x05)
-
 	avahiService        = "org.freedesktop.Avahi"
 	serverInterface     = avahiService + ".Server"
 	entryGroupInterface = avahiService + ".EntryGroup"
-	publishUpdate       = uint32(64)
+	publishUpdate       = uint32(64) // AVAHI_PUBLISH_UPDATE
 	maxDynamicNames     = 256
 )
 
@@ -190,33 +185,19 @@ func avahiChanged(sig *dbus.Signal, avahiOwner string) bool {
 	return false
 }
 
-// PublishCNAMES adds or updates CNAME records. Dynamic publishers evict the
-// least recently queried name at capacity; explicit registrations persist.
-// TTL controls client caching, not registration lifetime. Calls must be serial.
-func (p *Publisher) PublishCNAMES(cnames []string, ttl uint32) error {
-	slog.Debug("publishing CNAMEs", "count", len(cnames), "ttl", ttl)
-
-	// Check all input before the first change, so bad input changes nothing.
+// PublishCNAME adds a CNAME record for cname, or updates it. A dynamic
+// publisher evicts the least recently used name at its limit; explicit names
+// stay until Close. TTL controls client caching, not how long the record stays.
+// Calls must be serial.
+func (p *Publisher) PublishCNAME(cname string, ttl uint32) error {
+	slog.Debug("publishing CNAME", "cname", cname, "ttl", ttl)
 	if ttl == 0 {
 		return errors.New("CNAME TTL must be greater than zero")
 	}
-
-	for _, cname := range cnames {
-		if _, valid := dns.IsDomainName(cname); !valid {
-			return fmt.Errorf("invalid CNAME: %q", cname)
-		}
+	if _, valid := dns.IsDomainName(cname); !valid {
+		return fmt.Errorf("invalid CNAME: %q", cname)
 	}
 
-	for _, cname := range cnames {
-		if err := p.publishCNAME(cname, ttl); err != nil {
-			return err
-		}
-	}
-
-	return nil
-}
-
-func (p *Publisher) publishCNAME(cname string, ttl uint32) error {
 	cname = dns.CanonicalName(cname)
 	registration, exists := p.registrations[cname]
 	flags := publishUpdate
@@ -240,8 +221,8 @@ func (p *Publisher) publishCNAME(cname string, ttl uint32) error {
 		int32(-1), // Both IP protocols.
 		flags,
 		cname,
-		AvahiDNSClassIn,
-		AvahiDNSTypeCName,
+		uint16(dns.ClassINET),
+		dns.TypeCNAME,
 		ttl,
 		p.targetRData,
 	).Err
@@ -277,7 +258,7 @@ func (p *Publisher) publishCNAME(cname string, ttl uint32) error {
 }
 
 func (p *Publisher) evictLeastRecentlyUsed() error {
-	// ponytail: scan at most 256 entries; use an LRU list only if this limit grows materially.
+	// A scan is fast enough for 256 names. Use an LRU list only for a much higher limit.
 	var oldestName string
 	for name, registration := range p.registrations {
 		if oldestName == "" || registration.lastUsedSequence < p.registrations[oldestName].lastUsedSequence {
@@ -300,6 +281,4 @@ func (p *Publisher) Close() {
 	if err := p.busConn.Close(); err != nil {
 		slog.Debug("failed to close D-Bus connection", "error", err)
 	}
-
-	clear(p.registrations)
 }
