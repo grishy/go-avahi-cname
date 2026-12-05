@@ -24,7 +24,6 @@ jobs:
       - uses: DeterminateSystems/flake-checker-action@v14
 
       - run: nix flake check
-      - run: nix build
       - run: nix fmt -- --check flake.nix
 
   test:

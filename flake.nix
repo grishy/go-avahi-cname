@@ -1,58 +1,23 @@
 {
-  description = "Publish CNAME records for the local host over mDNS using Avahi";
+  description = "Development shell for go-avahi-cname";
 
   inputs = {
     nixpkgs.url = "github:NixOS/nixpkgs/nixos-unstable";
     flake-utils.url = "github:numtide/flake-utils";
   };
 
+  # nixpkgs packages the tool (pkgs.go-avahi-cname). This flake gives only the dev shell.
   outputs =
-    {
-      self,
-      nixpkgs,
-      flake-utils,
-    }:
+    { nixpkgs, flake-utils, ... }:
     flake-utils.lib.eachDefaultSystem (
       system:
       let
         pkgs = nixpkgs.legacyPackages.${system};
-        version = "2.7.0";
       in
       {
-        packages = {
-          default = (pkgs.buildGoModule.override { go = pkgs.go_1_27; }) {
-            pname = "go-avahi-cname";
-            inherit version;
-
-            src = ./.;
-
-            vendorHash = "sha256-25mTJ8LJcvB/tA3kYM9TGufshBiAi2YnN/eRZRrGnSk=";
-
-            ldflags = [
-              "-s"
-              "-w"
-              "-X main.version=${version}"
-            ];
-
-            meta = {
-              description = "Publish CNAME records pointing to local host over mDNS via Avahi";
-              homepage = "https://github.com/grishy/go-avahi-cname";
-              changelog = "https://github.com/grishy/go-avahi-cname/releases/tag/v${version}";
-              license = pkgs.lib.licenses.mit;
-              # TODO: uncomment after https://github.com/NixOS/nixpkgs/pull/480646 is merged
-              # maintainers = with pkgs.lib.maintainers; [ grishy ];
-              maintainers = [ ];
-              platforms = pkgs.lib.platforms.unix;
-              mainProgram = "go-avahi-cname";
-            };
-          };
-
-          go-avahi-cname = self.packages.${system}.default;
-        };
-
         devShells.default = pkgs.mkShell {
-          inputsFrom = [ self.packages.${system}.default ];
           packages = with pkgs; [
+            go_1_27
             golangci-lint
             goreleaser
             nixfmt
