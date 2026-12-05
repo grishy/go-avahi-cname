@@ -5,6 +5,8 @@
 FROM scratch
 ARG TARGETPLATFORM
 COPY $TARGETPLATFORM/go-avahi-cname /go-avahi-cname
+# Run as nobody: port 5353 and the D-Bus socket do not need root.
+USER 65534:65534
 
 EXPOSE 5353/udp
 

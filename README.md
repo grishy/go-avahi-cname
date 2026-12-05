@@ -46,7 +46,7 @@ any.myhost.local    ─┘
   It does not replace Avahi, and it does not run a DNS server.
 - **Small.** One static binary of approximately 8 MB. It needs only Avahi. The
   container image contains only this binary.
-- **No root.** The binary runs as a normal system user.
+- **No root.** The binary and the container run as a normal user.
 - **Correct after changes.** When Avahi restarts or changes the host name, the
   tool exits. Docker or systemd starts it again, and it continues with the
   correct name.
@@ -376,6 +376,7 @@ in `/etc/avahi/avahi-daemon.conf` on the server helps
   Use a restart policy (see [Installation](#installation)).
 - Logs and errors go to stderr, not stdout.
 - `--version` prints one line.
+- The container runs as the user `nobody` (65534), not as root.
 - `--ttl 0` and `--interval 0` are errors.
 - Release binaries are for Linux only. The macOS binaries did not work, because
   macOS has no Avahi.
