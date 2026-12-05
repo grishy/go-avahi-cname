@@ -1,10 +1,12 @@
 ---
-name: Not a Bug Issue
-about: Describe this issue template's purpose here.
+name: Feature request or question
+about: Suggest an idea or ask a question. Use "Bug report" for problems.
 title: ''
 labels: ''
 assignees: grishy
 
 ---
 
-You can describe any idea or feature here, except for bugs. Use the prepared type of issue for reporting bugs.
+**What do you want to do?**
+
+**How do you do it now?**

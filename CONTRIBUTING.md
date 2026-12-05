@@ -3,21 +3,29 @@
 ```bash
 git clone https://github.com/grishy/go-avahi-cname.git
 cd go-avahi-cname
-go mod download
 go build -o go-avahi-cname .
 ```
 
+The Nix flake gives a shell with Go, golangci-lint and GoReleaser: `nix develop`.
+
 ## Before Committing
 
-Run formatting, linting, and tests:
+Format the code:
 
 ```bash
 golangci-lint fmt ./...
-golangci-lint run ./...
-go test -race -shuffle=on -vet=all -failfast ./...
 ```
 
-All three should pass with no errors.
+Run the checks. The `test` job in `.github/workflows/commit.yml` runs the same
+commands. All checks must pass.
+
+```bash
+go mod verify
+golangci-lint run --build-tags integration ./...
+go test -race -shuffle=on -count=1 ./...
+```
+
+Run the [integration tests](#isolated-integration-tests) too.
 
 ## Testing Locally
 
@@ -37,41 +45,23 @@ These tests use real Avahi and D-Bus daemons in Docker, including multicast DNS
 and shutdown checks for both CLI modes. They are excluded from `go test ./...`
 by the `integration` build tag.
 
-From the repository root, with Docker running:
+Start Docker. Then run:
 
 ```sh
-# Use GOARCH=amd64 instead if your Docker engine runs on amd64.
-GOTOOLCHAIN=go1.27.1 GOOS=linux GOARCH=arm64 CGO_ENABLED=0 \
-  go test -tags=integration -c -o /tmp/cname-publisher.test ./internal/avahi
-GOTOOLCHAIN=go1.27.1 GOOS=linux GOARCH=arm64 CGO_ENABLED=0 \
-  go build -o /tmp/cname-cli .
-
-docker build -t go-avahi-cname-integration:local tests/integration
-docker network create cname-integration
-docker run --name cname-integration --network cname-integration \
-  --hostname cname-test \
-  -e AVAHI_TEST_BINARY=/go-avahi-cname \
-  -v /tmp/cname-publisher.test:/publisher.test:ro \
-  -v /tmp/cname-cli:/go-avahi-cname:ro \
-  go-avahi-cname-integration:local
-
-# Collect diagnostics even if the tests fail. Use a fresh destination per run.
-docker cp cname-integration:/results /tmp/cname-integration-results
-docker rm cname-integration
-docker network rm cname-integration
-docker image rm go-avahi-cname-integration:local
-rm /tmp/cname-publisher.test /tmp/cname-cli
+tests/integration/test.sh [results-dir]
 ```
 
-Use the dedicated bridge network above: Docker `--internal` omits the route
-needed for multicast queries. Do not use host networking or mount the host's
-D-Bus socket. No host ports or writable repository mounts are needed.
+The script builds the test binaries for the Docker engine architecture. It
+runs the tests in a container on a dedicated bridge network, without host
+networking or the host D-Bus socket. It copies the logs and the mDNS capture
+to `results-dir` (default: a new temporary directory) and prints the path. It
+removes the container and the network, and exits with the test status.
 
 ## Code Style
 
-This project uses [golangci-lint](https://golangci-lint.run/) with a strict
-config (see `.golangci.yml`). The linter handles formatting via `goimports`,
-`gofumpt`, and `golines`.
+This project uses [golangci-lint](https://golangci-lint.run/) with the config
+in `.golangci.yml`. It also checks the format with `gofumpt`, `goimports` and
+`golines`.
 
 A few principles:
 
@@ -97,22 +87,23 @@ Please include:
 
 ## Release Process (Maintainers)
 
-1. Update version references in the project.
+The git tag is the only place for the version. GoReleaser puts it into the
+binaries and the image.
 
-2. Commit and push the changes. Wait for all CI jobs, including the Avahi
-   integration tests, to pass for that commit.
-
-3. Create and push a tag on the checked commit:
+1. Push the commit. Make sure that all CI jobs pass for it.
+2. Create and push a tag on that commit:
 
    ```bash
-   git tag -a v2.7.0 -m "Release v2.7.0"
-   git push origin v2.7.0
+   git tag -a vX.Y.Z -m "Release vX.Y.Z"
+   git push origin vX.Y.Z
    ```
 
-4. GitHub Actions will:
-   - Build binaries for all platforms
-   - Create a GitHub release
-   - Push Docker images to GHCR
+3. The `release` workflow runs GoReleaser. GoReleaser builds the Linux
+   binaries, creates the GitHub release, and pushes the multi-platform image to
+   GHCR. It does not tag a prerelease as `latest`.
+
+To build the archives and images locally without a push, run
+`goreleaser release --snapshot --clean`.
 
 ## License
 

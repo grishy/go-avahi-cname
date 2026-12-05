@@ -15,13 +15,37 @@ builds:
       - -X main.version={{.Version}}
     goos:
       - linux
-      - darwin
     goarch:
       - "386"
       - "amd64"
       - "arm"
       - "arm64"
+    goarm:
+      - "6"
+      - "7"
     mod_timestamp: "{{ .CommitTimestamp }}"
+
+dockers_v2:
+  # https://goreleaser.com/customization/package/dockers_v2/
+  # The image gets the binaries from the builds above. No QEMU is necessary.
+  - images:
+      - ghcr.io/grishy/go-avahi-cname
+    tags:
+      - "{{ .Version }}"
+      - "{{ if not .Prerelease }}latest{{ end }}"
+    platforms:
+      - linux/386
+      - linux/amd64
+      - linux/arm/v6
+      - linux/arm/v7
+      - linux/arm64
+    labels:
+      org.opencontainers.image.title: "{{ .ProjectName }}"
+      org.opencontainers.image.source: https://github.com/grishy/go-avahi-cname
+      org.opencontainers.image.version: "{{ .Version }}"
+      org.opencontainers.image.revision: "{{ .FullCommit }}"
+      org.opencontainers.image.created: "{{ .Date }}"
+      org.opencontainers.image.licenses: MIT
 
 archives:
   # https://goreleaser.com/customization/archive/
