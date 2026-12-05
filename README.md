@@ -7,237 +7,258 @@
 <p align="center">
   <img src="https://img.shields.io/github/v/tag/grishy/go-avahi-cname" alt="GitHub tag (with filter)">
   <img src="https://goreportcard.com/badge/github.com/grishy/go-avahi-cname" alt="Go Report Card">
-  <img src="https://github.com/grishy/go-avahi-cname/actions/workflows/release.yml/badge.svg" alt="Build Status">
+  <img src="https://github.com/grishy/go-avahi-cname/actions/workflows/commit.yml/badge.svg" alt="Build Status">
 </p>
 
-## TL;DR: How to Start in Subdomain Mode
+## Quick start
 
-Redirect all subdomains to the machine (`*.hostname.local` → `hostname.local`).
+Make all subdomains of this host point to this host, for example
+`app.myhost.local` → `myhost.local`. Avahi must run on the host.
 
-1. **Binary** (download from [Releases](https://github.com/grishy/go-avahi-cname/releases)):
+Docker:
 
-   ```bash
-   ./go-avahi-cname subdomain
-   ```
+```bash
+docker run -d --restart unless-stopped --network host \
+  -v /var/run/dbus/system_bus_socket:/var/run/dbus/system_bus_socket \
+  ghcr.io/grishy/go-avahi-cname:latest
+```
 
-2. **Docker**:
+Binary (download it from [Releases](https://github.com/grishy/go-avahi-cname/releases)):
 
-   ```bash
-   docker run -d --network host -v "/var/run/dbus/system_bus_socket:/var/run/dbus/system_bus_socket" ghcr.io/grishy/go-avahi-cname:2.7.0
-   ```
+```bash
+./go-avahi-cname subdomain
+```
 
-   _Note:_ If you [encounter issues](https://github.com/grishy/go-avahi-cname/issues/28) with AppArmor, add `--security-opt apparmor=unconfined` to the Docker command or include the following in your Docker Compose file:
+Go:
 
-   ```yaml
-   security_opt:
-     - apparmor=unconfined
-   ```
+```bash
+go install github.com/grishy/go-avahi-cname/v3@latest
+```
 
 # What is go-avahi-cname?
 
-It is a simple and lightweight project that allows you to publish CNAME records pointing to the local host over multicast DNS using the **Avahi** daemon, which is widely available in most Linux distributions. This means that you can access your local host using different names from any device on the same network, as long as they support mDNS.
+go-avahi-cname publishes CNAME records for the local host over multicast DNS
+(mDNS). It uses the **Avahi** daemon, which most Linux distributions include.
+Other devices on the same network can then find the host by more names.
 
 ## Goals
 
-- **✅ No dependencies** - Requires only the Avahi daemon.
+- **✅ No dependencies** - It needs only the Avahi daemon.
 - **✅ Small footprint**
 - **✅ Support x86_64 and ARM**
 - **✅ Install as binaries or containers**
 
 ## Used By
 
-This project is used in production by [PlanktoScope](https://github.com/PlanktoScope/PlanktoScope) (scientific imaging platform), [openUC2](https://github.com/openUC2/rpi-imswitch-os) (open-source microscopy), and many other small personal projects.
-
-## Modes of Operation
-
-- **Subdomain reply** - _I think you want this._ Listen to the traffic and if someone asks `*.hostname.local` (example: `name1.hostname.local`), we "redirect" to `hostname.local`.
-- **Interval publishing** - Keeps CNAME records registered for various `name1.hostname.local`, `git.any.local`...
-
----
+These projects use go-avahi-cname in production: [PlanktoScope](https://github.com/PlanktoScope/PlanktoScope) (scientific imaging platform), [openUC2](https://github.com/openUC2/rpi-imswitch-os) (open-source microscopy), and many small personal projects.
 
 # How does it work?
 
-The tool communicates with the Avahi daemon via DBus to publish CNAME records.
+The tool sends the records to the Avahi daemon over D-Bus. Avahi sends them
+on the network. All records point to the host name that Avahi uses, for example
+`myhost.local`. The tool has two commands.
 
-## Subdomain CNAME reply
+## `subdomain`: answer queries for subdomains
 
 ![Architecture](./docs/arch_subdomain.excalidraw.svg)
 
-```plain
-> ./go-avahi-cname subdomain -h
-NAME:
-   go-avahi-cname subdomain - Listen for all queries and publish CNAMEs for subdomains
+The tool listens to mDNS queries on UDP port 5353 together with Avahi. When a
+device asks for a subdomain of the host, for example `git.myhost.local`, the
+tool publishes a CNAME record for that name.
 
-USAGE:
-   go-avahi-cname subdomain [options]
-
-OPTIONS:
-   --ttl uint     TTL of CNAME record in seconds (default: 600) [$TTL]
-   --fqdn string  FQDN which will be used for CNAME. If empty, will be used current FQDN from Avahi (default: <hostname>.local.) [$FQDN]
-   --help, -h     show help
-
-GLOBAL OPTIONS:
-   --debug, -d  enable debug logging [$DEBUG]
+```bash
+./go-avahi-cname subdomain
 ```
 
-In this variant, we listen to the traffic with avahi-daemon for all questions with names and if they match ours, we send a command to avahi to answer it (send CNAME). The standard can be run without parameters, then we will resolve all requests that contain our hostname. For example, `git.lab.local` will be redirected to `lab.local`
+- `--fqdn` sets the domain to watch. The default is the host name from Avahi.
+- The tool keeps the **256 most recently queried names**. When it has 256
+  names, a new name replaces the oldest one. The next query for a removed name
+  publishes it again, possibly with a short delay.
+- `--ttl` sets how long clients can keep a record in cache. It does not set how
+  long the tool keeps a name.
 
-Subdomain mode retains up to **256 recently queried names**. At capacity, a new
-name replaces the least recently queried registration. An evicted name can be
-registered again on its next query, which may introduce a short resolution delay.
-`--ttl` controls DNS client caching, not how long registrations are retained.
-
-## Interval publishing of CNAME records
+## `cname`: publish the names that you give
 
 ![Architecture](./docs/arch_cname.excalidraw.svg)
 
-As you can see, _go-avahi-cname_ communicates with the Avahi daemon via DBus, and publishes the CNAME records that you specify as arguments.
-
-```plain
-> ./go-avahi-cname cname -h
-NAME:
-   go-avahi-cname cname - Announce CNAME records for host via avahi-daemon
-
-USAGE:
-   go-avahi-cname cname [options]
-
-OPTIONS:
-   --ttl uint       TTL of CNAME record in seconds. How long they will be valid. (default: 600) [$TTL]
-   --interval uint  Interval for refreshing CNAME registrations in seconds. (default: 300) [$INTERVAL]
-   --fqdn string    where to redirect. If empty, the Avahi FQDN (current machine) will be used (default: <hostname>.local.) [$FQDN]
-   --help, -h       show help
-
-GLOBAL OPTIONS:
-   --debug, -d  enable debug logging [$DEBUG]
+```bash
+./go-avahi-cname cname git photo.local. example.myhost.local.
 ```
 
-Explicit CNAMEs stay registered until the process exits; they are not subject to
-the subdomain mode's 256-name retention limit. Avahi's configured resource limits
-still apply. `--interval` refreshes registrations without withdrawing them.
-You can use either just the name (`name1`), which will create a record as a subdomain for the current machine, or you can write the full FQDN (`name1.hostname.local.` domain with a dot on the end) format.
+This publishes three CNAME records that point to this host:
 
-Options can appear before or after names, for example `go-avahi-cname cname git --ttl 60`.
-Use `--` to stop option parsing explicitly.
-
-For example, if your machine’s hostname is lab, you can run:
-
-```plain
-> ./go-avahi-cname cname git photo.local. example.lab.local.
-18:08:55 INF creating publisher
-18:08:55 INF getting FQDN from Avahi
-18:08:55 INF running CNAME publisher fqdn=lab.local.
-18:08:55 INF formatting CNAMEs
-18:08:55 INF formatted CNAME cname=git.lab.local. note="added FQDN"
-18:08:55 INF formatted CNAME cname=photo.local.
-18:08:55 INF formatted CNAME cname=example.lab.local.
-18:08:55 INF publishing CNAMEs interval=300 ttl=600
-```
-
-This will create three CNAME records pointing to your local host:
-
-- `git.lab.local.`
+- `git.myhost.local.`: a name without a trailing dot gets the domain from `--fqdn`.
 - `photo.local.`
-- `example.lab.local.`
+- `example.myhost.local.`
 
-You can then access your local host using any of these names from other devices on the same network.
+The records stay until the tool stops. Every `--interval` seconds the tool
+updates them in Avahi. Avahi resource limits apply. You can put options before
+or after the names. Use `--` to stop option parsing.
 
-## Installation options
+## Options
 
-There are two ways to install and run go-avahi-cname:
+| Option | Environment | Default | Command |
+| --- | --- | --- | --- |
+| `--ttl` | `TTL` | `600` | both |
+| `--fqdn` | `FQDN` | host name from Avahi | both |
+| `--interval` | `INTERVAL` | `300` | `cname` |
+| `--debug`, `-d` | `DEBUG` | `false` | both |
 
-### Binary
+`--ttl` and `--interval` are in seconds and must be greater than 0. Run
+`go-avahi-cname <command> --help` for the full help.
 
-Binary files can be taken as artifacts for [the Release](https://github.com/grishy/go-avahi-cname/releases). In this case, it would be better to create a systemd service.
+# Installation
 
-### Container
+The tool stops when it gets an error that it cannot recover from, for example
+when the D-Bus connection fails. Use a supervisor that starts it again: a Docker
+restart policy or systemd. The tool does not need root.
 
-The images for each version are in [the Packages section](https://github.com/grishy/go-avahi-cname/pkgs/container/go-avahi-cname).  
-You need to provide the `/var/run/dbus/system_bus_socket` file to the container to be able to communicate with the host's Avahi daemon.
+## Container
 
-Docker Compose example:
+Images for each version are in
+[Packages](https://github.com/grishy/go-avahi-cname/pkgs/container/go-avahi-cname).
+Give the container the host network and the D-Bus socket of the host. Use a
+version tag instead of `latest` to control updates.
+
+Docker Compose:
 
 ```yaml
-version: "3.3"
 services:
   go-avahi-cname:
+    image: "ghcr.io/grishy/go-avahi-cname:latest"
+    restart: unless-stopped
     network_mode: host
-    security_opt:
-      - apparmor=unconfined # required if AppArmor restricts access
     volumes:
       - "/var/run/dbus/system_bus_socket:/var/run/dbus/system_bus_socket"
-    image: "ghcr.io/grishy/go-avahi-cname:2.7.0"
 ```
 
-If AppArmor denies access, include the `security_opt` section as shown above.
-
-Ansible task to run the container:
+Ansible:
 
 ```yaml
 - name: go-avahi-cname | Start container
   community.docker.docker_container:
     name: "go-avahi-cname"
-    image: "ghcr.io/grishy/go-avahi-cname:2.7.0"
+    image: "ghcr.io/grishy/go-avahi-cname:latest"
     restart_policy: unless-stopped
     network_mode: host
-    security_opts:
-      - "apparmor=unconfined" # required if AppArmor restricts access
     volumes:
-      - "/var/run/dbus/system_bus_socket:/var/run/dbus/system_bus_socket" # access to avahi-daemon
+      - "/var/run/dbus/system_bus_socket:/var/run/dbus/system_bus_socket"
 ```
 
-Listener failures are retried internally. Avahi/D-Bus publication failures exit
-with an error so a Docker restart policy or systemd `Restart=on-failure` can
-restart the process.
+If AppArmor blocks access to D-Bus ([#28](https://github.com/grishy/go-avahi-cname/issues/28)),
+add `--security-opt apparmor=unconfined` to `docker run`, or this to Compose:
 
-## Debugging
+```yaml
+    security_opt:
+      - apparmor=unconfined
+```
 
-If you have any problems, you can run the tool with the `--debug` flag to get more information about what is happening.  
-NOTE: `--debug` flag is available for both modes and should be used before the subcommand.
+## Binary with systemd
+
+Download the binary from [Releases](https://github.com/grishy/go-avahi-cname/releases)
+to `/usr/local/bin/go-avahi-cname`. Then create
+`/etc/systemd/system/go-avahi-cname.service`:
+
+```ini
+[Unit]
+Description=Publish mDNS CNAME records with Avahi
+Requires=avahi-daemon.service
+After=avahi-daemon.service
+
+[Service]
+ExecStart=/usr/local/bin/go-avahi-cname subdomain
+Restart=on-failure
+DynamicUser=yes
+
+[Install]
+WantedBy=multi-user.target
+```
 
 ```bash
-# Start app with debug logs in subdomain mode
+sudo systemctl daemon-reload
+sudo systemctl enable --now go-avahi-cname
+```
+
+`Requires=` restarts the tool when Avahi restarts. `DynamicUser=yes` runs the
+tool as a temporary user without root.
+
+## NixOS
+
+nixpkgs has the package `go-avahi-cname`. Avahi on NixOS does not allow
+publishing by default. Set `services.avahi.publish.enable = true` and
+`services.avahi.publish.userServices = true`.
+
+# Troubleshooting
+
+Run the tool with `--debug` to see each step:
+
+```bash
 ./go-avahi-cname --debug subdomain
 ```
 
-Also, you can use the `avahi-browse` tool to see the published records:
+Monitor the D-Bus messages between the tool and Avahi:
 
 ```bash
-# List all services from the local network
-avahi-browse -a
-```
-
-Or monitor DBus messages between the tool and the Avahi daemon, e.g. of [issue #22](https://github.com/grishy/go-avahi-cname/issues/22)
-
-```bash
-# Monitor DBus messages for Avahi
 sudo busctl monitor org.freedesktop.Avahi
 ```
 
-## Release
+## Server: Avahi settings
 
-Update version references, commit and push the changes, and wait for CI to pass.
-Then tag the checked commit; see [Release Process](./CONTRIBUTING.md#release-process-maintainers).
+These settings are in `/etc/avahi/avahi-daemon.conf`:
 
-```bash
-git tag -a v2.7.0 -m "Release v2.7.0"
-git push origin v2.7.0
-```
+- **`disallow-other-stacks=yes`** blocks the `subdomain` command
+  ([#41](https://github.com/grishy/go-avahi-cname/issues/41)). The tool cannot
+  listen on port 5353 and stops with an error. Set it to `no` (the default).
+- **`disable-user-service-publishing=yes`** makes Avahi refuse the records
+  with the error "Not permitted". Set it to `no` (the default).
 
-## Source of inspiration
+## Linux clients: names with more than two labels
+
+`git.myhost.local` has three labels. The default nss-mdns setup on Linux does
+not resolve such names ([#24](https://github.com/grishy/go-avahi-cname/issues/24)):
+`mdns4_minimal` rejects all names with more than two labels
+([nss-mdns](https://github.com/avahi/nss-mdns#etcmdnsallow)).
+
+On the client, do these steps:
+
+1. In `/etc/nsswitch.conf`, change the `hosts:` line to:
+
+   ```
+   hosts: files mdns [NOTFOUND=return] dns
+   ```
+
+2. Create `/etc/mdns.allow` with these two lines:
+
+   ```
+   .local.
+   .local
+   ```
+
+## IPv6
+
+The `subdomain` command listens only for IPv4 mDNS queries. If a client asks
+only over IPv6, the tool does not see the query. Users report that this
+Avahi setting helps ([#18](https://github.com/grishy/go-avahi-cname/issues/18)):
+`use-ipv6=no`.
+
+# Upgrade from v2
+
+- The Go module path is now `github.com/grishy/go-avahi-cname/v3`. `go install`
+  with `@latest` now installs the latest version.
+- Logs and errors go to stderr, not stdout.
+- `--version` prints one line.
+- `--ttl 0` and `--interval 0` are errors.
+- The `subdomain` command stops on a listener error. Before, it tried again
+  every 5 seconds. Use a restart policy (see [Installation](#installation)).
+- Release binaries are for Linux only. The macOS binaries did not work, because
+  macOS has no Avahi.
+
+# Contributing
+
+See [CONTRIBUTING.md](./CONTRIBUTING.md) for the checks and the release steps.
+
+# Source of inspiration
 
 - [PythonPublishAlias](https://web.archive.org/web/20151016190620/http://www.avahi.org/wiki/Examples/PythonPublishAlias)
 - [mdns-publisher](https://pypi.org/project/mdns-publisher/)
 - [nfam/mdns-subdomain](https://github.com/nfam/mdns-subdomain)
-
-## Logo
-
-Generated by mix of Go Gopher and Avahi logo.
-
-## License
-
-© 2026 [Sergei G.](https://github.com/grishy)  
-This project is [MIT](./LICENSE) licensed.
-
-<p align="center">
-  <sub>Built with ❤️ for data ownership, local-first, and open-source</sub>
-</p>
