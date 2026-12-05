@@ -19,6 +19,7 @@ Docker:
 
 ```bash
 docker run -d --restart unless-stopped --network host \
+  --security-opt apparmor=unconfined \
   -v /var/run/dbus/system_bus_socket:/var/run/dbus/system_bus_socket \
   ghcr.io/grishy/go-avahi-cname:latest
 ```
@@ -64,7 +65,8 @@ on the network. All records point to the host name that Avahi uses, for example
 
 The tool listens to mDNS queries on UDP port 5353 together with Avahi. When a
 device asks for a subdomain of the host, for example `git.myhost.local`, the
-tool publishes a CNAME record for that name.
+tool publishes a CNAME record for that name. Avahi answers the next query, and
+clients repeat a query that gets no answer.
 
 ```bash
 ./go-avahi-cname subdomain
@@ -128,6 +130,8 @@ services:
     image: "ghcr.io/grishy/go-avahi-cname:latest"
     restart: unless-stopped
     network_mode: host
+    security_opt:
+      - apparmor=unconfined
     volumes:
       - "/var/run/dbus/system_bus_socket:/var/run/dbus/system_bus_socket"
 ```
@@ -141,23 +145,28 @@ Ansible:
     image: "ghcr.io/grishy/go-avahi-cname:latest"
     restart_policy: unless-stopped
     network_mode: host
+    security_opts:
+      - apparmor=unconfined
     volumes:
       - "/var/run/dbus/system_bus_socket:/var/run/dbus/system_bus_socket"
 ```
 
-If AppArmor blocks access to D-Bus ([#28](https://github.com/grishy/go-avahi-cname/issues/28)),
-add `--security-opt apparmor=unconfined` to `docker run`, or this to Compose:
-
-```yaml
-    security_opt:
-      - apparmor=unconfined
-```
+On hosts with AppArmor, for example Ubuntu and Debian, the default Docker
+profile blocks D-Bus ([#28](https://github.com/grishy/go-avahi-cname/issues/28)).
+Then the container stops with the error "An AppArmor policy prevents this
+sender". `apparmor=unconfined` removes this block. On hosts without AppArmor,
+you can remove this option.
 
 ## Binary with systemd
 
 Download the binary from [Releases](https://github.com/grishy/go-avahi-cname/releases)
-to `/usr/local/bin/go-avahi-cname`. Then create
-`/etc/systemd/system/go-avahi-cname.service`:
+to `/usr/local/bin/go-avahi-cname`. Create a system user for the tool:
+
+```bash
+sudo useradd --system --no-create-home --shell /usr/sbin/nologin go-avahi-cname
+```
+
+Then create `/etc/systemd/system/go-avahi-cname.service`:
 
 ```ini
 [Unit]
@@ -168,7 +177,7 @@ After=avahi-daemon.service
 [Service]
 ExecStart=/usr/local/bin/go-avahi-cname subdomain
 Restart=on-failure
-DynamicUser=yes
+User=go-avahi-cname
 
 [Install]
 WantedBy=multi-user.target
@@ -179,8 +188,8 @@ sudo systemctl daemon-reload
 sudo systemctl enable --now go-avahi-cname
 ```
 
-`Requires=` restarts the tool when Avahi restarts. `DynamicUser=yes` runs the
-tool as a temporary user without root.
+`Requires=` restarts the tool when Avahi restarts. Do not use `DynamicUser=yes`:
+the D-Bus daemon of Debian and Ubuntu rejects such users.
 
 ## NixOS
 
@@ -233,6 +242,13 @@ On the client, do these steps:
    .local.
    .local
    ```
+
+## Windows clients
+
+Windows 11 does not resolve the CNAME records
+([#30](https://github.com/grishy/go-avahi-cname/issues/30)). Its mDNS client
+does not use a CNAME record in the answer, and it does not send mDNS queries
+for names with more than two labels. Use the host name, or use a DNS server.
 
 ## IPv6
 
