@@ -26,14 +26,12 @@
 
             src = ./.;
 
-            vendorHash = "sha256-4ZHzgYjwg8ye94hoEMmQibEzbGQb/lilq2PbYPCHyhY=";
+            vendorHash = "sha256-25mTJ8LJcvB/tA3kYM9TGufshBiAi2YnN/eRZRrGnSk=";
 
             ldflags = [
               "-s"
               "-w"
               "-X main.version=${version}"
-              "-X main.commit=${self.shortRev or "dirty"}"
-              "-X main.date=1970-01-01T00:00:00Z"
             ];
 
             meta = {

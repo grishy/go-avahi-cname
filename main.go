@@ -6,15 +6,14 @@ import (
 	"log/slog"
 	"os"
 	"os/signal"
+	"runtime/debug"
 	"syscall"
 	"time"
 
-	goversion "github.com/caarlos0/go-version"
 	"github.com/lmittmann/tint"
-	"github.com/mattn/go-isatty"
 	"github.com/urfave/cli/v3"
 
-	"github.com/grishy/go-avahi-cname/cmd"
+	"github.com/grishy/go-avahi-cname/v3/internal/cmd"
 )
 
 const (
@@ -22,12 +21,9 @@ const (
 	appName          = "go-avahi-cname"
 )
 
-// Version information set during build.
-var (
-	version = "dev"
-	commit  = "none"
-	date    = "unknown"
-)
+// version is set at build time with -ldflags "-X main.version=...".
+// Builds without .git (Docker, Nix) need it. Other builds get it from Go.
+var version string
 
 func main() {
 	os.Exit(runMain())
@@ -50,10 +46,6 @@ func runMain() int {
 
 // run starts and configures the CLI application.
 func run(ctx context.Context) error {
-	cli.VersionPrinter = func(_ *cli.Command) {
-		fmt.Print(buildVersion().String())
-	}
-
 	return newCommand().Run(ctx, os.Args)
 }
 
@@ -61,7 +53,7 @@ func newCommand() *cli.Command {
 	return &cli.Command{
 		Name:    appName,
 		Usage:   "Create local domain names using Avahi daemon",
-		Version: version,
+		Version: appVersion(),
 		Description: `A tool that helps you create local domain names for your computer by using the Avahi daemon.
 
 It works in two ways:
@@ -118,7 +110,7 @@ func setupLogger(ctx context.Context, c *cli.Command) (context.Context, error) {
 	slog.SetDefault(slog.New(
 		tint.NewTextHandler(w, &tint.Options{
 			Level:      level,
-			NoColor:    !isatty.IsTerminal(w.Fd()),
+			NoColor:    !isTerminal(w),
 			TimeFormat: time.TimeOnly,
 		}),
 	))
@@ -126,13 +118,19 @@ func setupLogger(ctx context.Context, c *cli.Command) (context.Context, error) {
 	return ctx, nil
 }
 
-// buildVersion constructs version information for the application.
-func buildVersion() goversion.Info {
-	return goversion.GetVersionInfo(
-		func(i *goversion.Info) {
-			i.GitCommit = commit
-			i.BuildDate = date
-			i.GitVersion = version
-		},
-	)
+// isTerminal reports whether f is a character device, such as a terminal.
+func isTerminal(f *os.File) bool {
+	info, err := f.Stat()
+	return err == nil && info.Mode()&os.ModeCharDevice != 0
+}
+
+// appVersion returns the version from the linker flag or from the Go build information.
+func appVersion() string {
+	if version != "" {
+		return version
+	}
+	if info, ok := debug.ReadBuildInfo(); ok {
+		return info.Main.Version
+	}
+	return "(devel)"
 }

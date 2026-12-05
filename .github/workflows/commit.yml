@@ -57,7 +57,7 @@ jobs:
         env:
           CGO_ENABLED: "0"
         run: |
-          go test -tags=integration -c -o "$RUNNER_TEMP/publisher.test" ./avahi
+          go test -tags=integration -c -o "$RUNNER_TEMP/publisher.test" ./internal/avahi
           go build -o "$RUNNER_TEMP/go-avahi-cname" .
 
       - name: Build isolated Avahi environment
@@ -144,7 +144,5 @@ jobs:
           labels: ${{ steps.meta.outputs.labels }}
           build-args: |
             VERSION=${{ fromJSON(steps.goreleaser.outputs.metadata).version }}
-            COMMIT=${{ fromJSON(steps.goreleaser.outputs.metadata).commit }}
-            DATE=${{ fromJSON(steps.goreleaser.outputs.metadata).date }}
           cache-from: type=gha
           cache-to: type=gha,mode=max
