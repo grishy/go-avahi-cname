@@ -5,6 +5,7 @@ import (
 	"io"
 	"log/slog"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -22,8 +23,8 @@ func TestCLICompatibility(t *testing.T) {
 		name     string
 		args     []string
 		env      map[string]string
-		ttl      uint
-		interval uint
+		ttl      uint32
+		interval uint32
 		fqdn     string
 		debug    bool
 		names    []string
@@ -125,22 +126,52 @@ func TestCLICompatibility(t *testing.T) {
 			if !ok || !deadline.Equal(expected) {
 				t.Error("action lost the shutdown context deadline")
 			}
-			if parsed.Uint("ttl") != tt.ttl || parsed.String("fqdn") != tt.fqdn || parsed.Bool("debug") != tt.debug {
+			if parsed.Uint32("ttl") != tt.ttl || parsed.String("fqdn") != tt.fqdn || parsed.Bool("debug") != tt.debug {
 				t.Errorf(
 					"flags: ttl=%d fqdn=%q debug=%v",
-					parsed.Uint("ttl"),
+					parsed.Uint32("ttl"),
 					parsed.String("fqdn"),
 					parsed.Bool("debug"),
 				)
 			}
-			if parsed.Name == "cname" && parsed.Uint("interval") != tt.interval {
-				t.Errorf("interval=%d, want %d", parsed.Uint("interval"), tt.interval)
+			if parsed.Name == "cname" && parsed.Uint32("interval") != tt.interval {
+				t.Errorf("interval=%d, want %d", parsed.Uint32("interval"), tt.interval)
 			}
 			if !slices.Equal(parsed.Args().Slice(), tt.names) {
 				t.Errorf("names=%q, want %q", parsed.Args().Slice(), tt.names)
 			}
 			if slog.Default().Enabled(actionContext, slog.LevelDebug) != tt.debug {
 				t.Error("debug flag was not applied to the logger")
+			}
+		})
+	}
+}
+
+func TestCLIRejectsInvalidNumbers(t *testing.T) {
+	tests := [][]string{
+		{"cname", "--interval", "0", "first"},
+		{"cname", "--ttl", "0", "first"},
+		{"subdomain", "--ttl", "0"},
+		{"cname", "--ttl", "4294967296", "first"},
+	}
+
+	for _, args := range tests {
+		t.Run(strings.Join(args, " "), func(t *testing.T) {
+			t.Setenv("TTL", "")
+			t.Setenv("INTERVAL", "")
+
+			app := newCommand()
+			app.Writer = io.Discard
+			app.ErrWriter = io.Discard
+			for _, command := range app.Commands {
+				command.Action = func(context.Context, *cli.Command) error {
+					t.Error("command action was called")
+					return nil
+				}
+			}
+
+			if err := app.Run(t.Context(), append([]string{appName}, args...)); err == nil {
+				t.Error("want an error")
 			}
 		})
 	}

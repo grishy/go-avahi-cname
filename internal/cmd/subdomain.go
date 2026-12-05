@@ -180,29 +180,13 @@ func listenAndServe(ctx context.Context, publisher subdomainPublisher, fqdn stri
 func Subdomain() *cli.Command {
 	return &cli.Command{
 		Name:  "subdomain",
-		Usage: "Listen for all queries and publish CNAMEs for subdomains",
+		Usage: "Publish a CNAME record for each queried subdomain",
 		Flags: []cli.Flag{
-			&cli.UintFlag{
-				Name:    "ttl",
-				Value:   600,
-				Sources: cli.EnvVars("TTL"),
-				Usage:   "TTL of CNAME record in seconds",
-			},
-			&cli.StringFlag{
-				Name:        "fqdn",
-				Sources:     cli.EnvVars("FQDN"),
-				Usage:       "FQDN which will be used for CNAME. If empty, will be used current FQDN from Avahi",
-				DefaultText: "<hostname>.local.",
-			},
+			ttlFlag(),
+			fqdnFlag("domain whose subdomains get CNAME records"),
 		},
 		Action: func(ctx context.Context, cCtx *cli.Command) error {
-			ttlUint := cCtx.Uint("ttl")
-			maxUint32 := uint64(^uint32(0))
-			if uint64(ttlUint) > maxUint32 {
-				return fmt.Errorf("ttl value too large: %d (max allowed: %d)", ttlUint, maxUint32)
-			}
-
-			ttl := uint32(ttlUint)
+			ttl := cCtx.Uint32("ttl")
 			fqdn := cCtx.String("fqdn")
 
 			slog.Info("creating publisher")

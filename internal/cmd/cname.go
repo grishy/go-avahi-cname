@@ -3,7 +3,6 @@ package cmd
 import (
 	"context"
 	"errors"
-	"fmt"
 	"log/slog"
 	"time"
 
@@ -13,123 +12,73 @@ import (
 	"github.com/grishy/go-avahi-cname/v3/internal/avahi"
 )
 
-// formatCname formats CNAMEs by ensuring they are fully qualified domain names (FQDNs).
-func formatCname(hostnameFqdn string, cnames []string) []string {
-	slog.Info("formatting CNAMEs")
-
-	formattedCnames := make([]string, len(cnames))
-	for i, cname := range cnames {
-		if !dns.IsFqdn(cname) {
-			formattedCnames[i] = dns.Fqdn(cname + "." + hostnameFqdn)
-			slog.Info("formatted CNAME", "cname", formattedCnames[i], "note", "added FQDN")
-		} else {
-			formattedCnames[i] = cname
-			slog.Info("formatted CNAME", "cname", cname)
-		}
+// Cname returns the command that publishes CNAME records for the given names.
+func Cname() *cli.Command {
+	return &cli.Command{
+		Name:      "cname",
+		Usage:     "Publish CNAME records for the given names",
+		ArgsUsage: "NAME...",
+		Flags: []cli.Flag{
+			ttlFlag(),
+			&cli.Uint32Flag{
+				Name:      "interval",
+				Value:     300,
+				Sources:   cli.EnvVars("INTERVAL"),
+				Usage:     "time in seconds between updates of the records in Avahi",
+				Validator: positive,
+			},
+			fqdnFlag("domain to add to each name that does not end with a dot"),
+		},
+		Action: runCname,
 	}
-
-	return formattedCnames
 }
 
-// publishLoop handles the continuous publishing of CNAME records.
-func publishing(ctx context.Context, publisher *avahi.Publisher, cnames []string, ttl, interval uint32) error {
-	slog.Info("publishing CNAMEs", "interval", interval, "ttl", ttl)
-
-	resendDuration := time.Duration(interval) * time.Second
-	ticker := time.NewTicker(resendDuration)
-	defer ticker.Stop()
-
-	// Publish immediately
-	// https://github.com/golang/go/issues/17601
-	if err := publisher.PublishCNAMES(cnames, ttl); err != nil {
-		return fmt.Errorf("failed to publish CNAMEs: %w", err)
+func runCname(ctx context.Context, c *cli.Command) error {
+	if c.NArg() == 0 {
+		return errors.New("give one or more names")
 	}
 
+	publisher, err := avahi.NewPublisher()
+	if err != nil {
+		return err
+	}
+	defer publisher.Close()
+
+	fqdn := c.String("fqdn")
+	if fqdn == "" {
+		fqdn = publisher.Fqdn()
+	}
+	cnames := fullNames(fqdn, c.Args().Slice())
+	ttl := c.Uint32("ttl")
+	interval := time.Duration(c.Uint32("interval")) * time.Second
+	slog.Info("publishing CNAMEs", "cnames", cnames, "target", publisher.Fqdn(), "ttl", ttl, "interval", interval)
+
+	// The first call registers the records. Each next call updates them.
+	// An error stops the command.
+	ticker := time.NewTicker(interval)
+	defer ticker.Stop()
 	for {
+		if err = publisher.PublishCNAMES(cnames, ttl); err != nil {
+			return err
+		}
+
 		select {
 		case <-ticker.C:
-			if err := publisher.PublishCNAMES(cnames, ttl); err != nil {
-				return fmt.Errorf("failed to publish CNAMEs: %w", err)
-			}
 		case <-ctx.Done():
-			fmt.Println() // Add new line after ^C
 			return nil
 		}
 	}
 }
 
-// runCname sets up and starts the CNAME publishing process.
-func runCname(
-	ctx context.Context,
-	publisher *avahi.Publisher,
-	cnames []string,
-	fqdn string,
-	ttl, interval uint32,
-) error {
-	slog.Info("running CNAME publisher", "fqdn", fqdn)
-
-	formattedCname := formatCname(fqdn, cnames)
-	return publishing(ctx, publisher, formattedCname, ttl, interval)
-}
-
-func Cname() *cli.Command {
-	return &cli.Command{
-		Name:  "cname",
-		Usage: "Announce CNAME records for host via avahi-daemon",
-		Flags: []cli.Flag{
-			&cli.UintFlag{
-				Name:    "ttl",
-				Value:   600,
-				Sources: cli.EnvVars("TTL"),
-				Usage:   "TTL of CNAME record in seconds. How long they will be valid.",
-			},
-			&cli.UintFlag{
-				Name:    "interval",
-				Value:   300,
-				Sources: cli.EnvVars("INTERVAL"),
-				Usage:   "Interval for refreshing CNAME registrations in seconds.",
-			},
-			&cli.StringFlag{
-				Name:        "fqdn",
-				Sources:     cli.EnvVars("FQDN"),
-				Usage:       "where to redirect. If empty, the Avahi FQDN (current machine) will be used",
-				DefaultText: "<hostname>.local.",
-			},
-		},
-		Action: func(ctx context.Context, cCtx *cli.Command) error {
-			ttlUint := cCtx.Uint("ttl")
-			maxUint32 := uint64(^uint32(0))
-			if uint64(ttlUint) > maxUint32 {
-				return fmt.Errorf("ttl value too large: %d (max allowed: %d)", ttlUint, maxUint32)
-			}
-			ttl := uint32(ttlUint)
-
-			intervalUint := cCtx.Uint("interval")
-			if uint64(intervalUint) > maxUint32 {
-				return fmt.Errorf("interval value too large: %d (max allowed: %d)", intervalUint, maxUint32)
-			}
-			interval := uint32(intervalUint)
-
-			fqdn := cCtx.String("fqdn")
-			cnames := cCtx.Args().Slice()
-
-			if len(cnames) == 0 {
-				return errors.New("at least one CNAME should be provided")
-			}
-
-			slog.Info("creating publisher")
-			publisher, err := avahi.NewPublisher()
-			if err != nil {
-				return fmt.Errorf("failed to create publisher: %w", err)
-			}
-			defer publisher.Close()
-
-			if fqdn == "" {
-				slog.Info("getting FQDN from Avahi")
-				fqdn = publisher.Fqdn()
-			}
-
-			return runCname(ctx, publisher, cnames, fqdn, ttl, interval)
-		},
+// fullNames adds the domain to each name that is not fully qualified.
+func fullNames(domain string, names []string) []string {
+	result := make([]string, len(names))
+	for i, name := range names {
+		if dns.IsFqdn(name) {
+			result[i] = name
+		} else {
+			result[i] = dns.Fqdn(name + "." + domain)
+		}
 	}
+	return result
 }
