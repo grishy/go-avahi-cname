@@ -26,27 +26,20 @@ const (
 var version string
 
 func main() {
-	os.Exit(runMain())
-}
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	context.AfterFunc(ctx, func() {
+		stop() // A second signal stops the program at once.
+		slog.Info("shutting down")
+		time.AfterFunc(forceExitTimeout, func() {
+			slog.Error("shutdown takes too long, stopping now")
+			os.Exit(1)
+		})
+	})
 
-func runMain() int {
-	ctx, _ := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
-
-	go handleGracefulShutdown(ctx)
-
-	if err := run(ctx); err != nil {
-		fmt.Println("Error:")
-		fmt.Printf(" > %+v\n", err)
-		return 1
+	if err := newCommand().Run(ctx, os.Args); err != nil {
+		fmt.Fprintln(os.Stderr, "Error:", err)
+		os.Exit(1)
 	}
-
-	// To avoid graceful shutdown timeout
-	return 0
-}
-
-// run starts and configures the CLI application.
-func run(ctx context.Context) error {
-	return newCommand().Run(ctx, os.Args)
 }
 
 func newCommand() *cli.Command {
@@ -82,26 +75,9 @@ Need help? Visit https://github.com/grishy/go-avahi-cname`,
 	}
 }
 
-// handleGracefulShutdown manages graceful shutdown with timeout.
-func handleGracefulShutdown(ctx context.Context) {
-	<-ctx.Done()
-	slog.Info("initiating graceful shutdown...")
-
-	shutdownCtx, cancel := context.WithTimeout(context.Background(), forceExitTimeout)
-
-	// Wait for cleanup or timeout
-	<-shutdownCtx.Done()
-	cancel() // To make linter happy
-
-	if shutdownCtx.Err() == context.DeadlineExceeded {
-		slog.Error("failed to shutdown gracefully, forcing exit")
-		os.Exit(1)
-	}
-}
-
 // setupLogger configures the global structured logger with appropriate settings.
 func setupLogger(ctx context.Context, c *cli.Command) (context.Context, error) {
-	w := os.Stdout
+	w := os.Stderr
 	level := slog.LevelInfo
 	if c.Bool("debug") {
 		level = slog.LevelDebug
