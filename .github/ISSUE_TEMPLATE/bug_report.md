@@ -1,38 +1,36 @@
 ---
 name: Bug report
-about: Create a report to help us improve
+about: Report a problem with go-avahi-cname
 title: ''
 labels: ''
 assignees: grishy
 
 ---
 
-**Describe the Bug**  
-A clear and concise description of the bug.  
-Please, check already existing issues here - https://github.com/grishy/go-avahi-cname/issues?q=
+Search the [existing issues](https://github.com/grishy/go-avahi-cname/issues?q=) first.
 
-**To Reproduce**  
-Steps to reproduce the behavior:  
-1. Start `go-avahi-cname` as '...'  
-2. Send a ping from '...'  
-3. ...  
+**Problem**
+Describe what you expect and what occurs.
 
-**Server (with go-avahi-cname):**  
-- OS and version:  
-- Avahi version:  
-- go-avahi-cname version:  
+**Steps to reproduce**
+1. Start go-avahi-cname with: `...`
+2. On the client, run: `...`
 
-**Client (from where you send the request):**  
-- OS and version:  
-- How mDNS is configured, is it build-in into OS:  
+**Server (runs go-avahi-cname)**
+- `go-avahi-cname --version`:
+- Binary or Docker image:
+- OS and distribution:
+- Avahi version (`avahi-daemon --version`):
 
-**Network:**  
-Describe the topology of the network and how the Server and Client communicate.  
+**Client (sends the mDNS query)**
+- OS and version:
+- Command that fails (for example, `ping name.host.local`):
 
-**go-avahi-cname Log:**  
-Start with the `--debug` option and attach logs to the issue:  
-(attach here)  
+**Network**
+Tell how the server and the client connect (same LAN, VLAN, Wi-Fi, VM).
 
-**Network Dump:**  
-Example: `sudo tcpdump -i any udp port 5353 -w /tmp/mdns_capture.pcap`  
-(attach here: `/tmp/mdns_capture.pcap`)
+**Logs**
+Start go-avahi-cname with `--debug` and attach the full log.
+
+**Network capture (optional)**
+On the server, run `sudo tcpdump -i any udp port 5353 -w mdns.pcap` and attach `mdns.pcap`.
