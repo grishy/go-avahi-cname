@@ -3,21 +3,29 @@
 ```bash
 git clone https://github.com/grishy/go-avahi-cname.git
 cd go-avahi-cname
-go mod download
 go build -o go-avahi-cname .
 ```
 
+The Nix flake gives a shell with Go, golangci-lint and GoReleaser: `nix develop`.
+
 ## Before Committing
 
-Run formatting, linting, and tests:
+Format the code:
 
 ```bash
 golangci-lint fmt ./...
-golangci-lint run ./...
-go test -race -shuffle=on -vet=all -failfast ./...
 ```
 
-All three should pass with no errors.
+Run the checks. The `test` job in `.github/workflows/commit.yml` runs the same
+commands. All checks must pass.
+
+```bash
+go mod verify
+golangci-lint run --build-tags integration ./...
+go test -race -shuffle=on -count=1 ./...
+```
+
+Run the [integration tests](#isolated-integration-tests) too.
 
 ## Testing Locally
 
@@ -51,9 +59,9 @@ removes the container and the network, and exits with the test status.
 
 ## Code Style
 
-This project uses [golangci-lint](https://golangci-lint.run/) with a strict
-config (see `.golangci.yml`). The linter handles formatting via `goimports`,
-`gofumpt`, and `golines`.
+This project uses [golangci-lint](https://golangci-lint.run/) with the config
+in `.golangci.yml`. It also checks the format with `gofumpt`, `goimports` and
+`golines`.
 
 A few principles:
 

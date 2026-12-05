@@ -26,6 +26,7 @@ jobs:
       - run: nix flake check
       - run: nix fmt -- --check flake.nix
 
+  # Keep these commands the same as in CONTRIBUTING.md.
   test:
     runs-on: ubuntu-24.04
     steps:
@@ -33,15 +34,14 @@ jobs:
       - uses: actions/setup-go@v7
         with:
           go-version-file: go.mod
-
-      - run: go mod verify
-
-      - run: go test -race -shuffle=on -count=1 -v ./...
-
       - uses: golangci/golangci-lint-action@v9
         with:
-          version: v2.13.2
-          args: --build-tags integration
+          version: v2.15.0
+          install-only: true
+
+      - run: go mod verify
+      - run: golangci-lint run --build-tags integration ./...
+      - run: go test -race -shuffle=on -count=1 ./...
 
   integration:
     runs-on: ubuntu-24.04
