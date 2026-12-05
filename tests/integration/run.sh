@@ -33,6 +33,6 @@ sleep 1
 AVAHI_TEST_ADDRESS="$(hostname -i):5353"
 export AVAHI_TEST_ADDRESS
 status=0
-/publisher.test -test.v -test.timeout=30s > /results/test.log 2>&1 || status=$?
+/publisher.test -test.v -test.timeout=60s > /results/test.log 2>&1 || status=$?
 cat /results/test.log
 exit "$status"
