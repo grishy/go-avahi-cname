@@ -45,18 +45,12 @@ func main() {
 func newCommand() *cli.Command {
 	return &cli.Command{
 		Name:    appName,
-		Usage:   "Create local domain names using Avahi daemon",
+		Usage:   "Publish mDNS CNAME records for this host through Avahi",
 		Version: appVersion(),
-		Description: `A tool that helps you create local domain names for your computer by using the Avahi daemon.
+		Description: `All records point to the host name that Avahi uses, for example myhost.local.
+Avahi must run on this host.
 
-It works in two ways:
-1. Automatic mode (use 'subdomain' command):
-   Any subdomain you try to use (like myapp.computer.local) will automatically point to your computer
-
-2. Manual mode (use 'cname' command):
-   You can create your own domain names that point to your computer and keep them active
-
-Need help? Visit https://github.com/grishy/go-avahi-cname`,
+More information: https://github.com/grishy/go-avahi-cname`,
 		Authors: []any{"Sergei G. <mail@grishy.dev>"},
 		Flags: []cli.Flag{
 			&cli.BoolFlag{
