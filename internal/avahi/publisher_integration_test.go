@@ -143,12 +143,6 @@ func TestExplicitPublisherKeepsNamesBeyondTTLAndDynamicLimit(t *testing.T) {
 
 	assertCNAME(t, address, names[0], publisher.FQDN())
 	assertCNAME(t, address, names[len(names)-1], publisher.FQDN())
-
-	// Existing registrations also accept a changed TTL without another Commit.
-	publishAll(t, publisher, names, 600)
-	if ttl := assertCNAME(t, address, names[0], publisher.FQDN()); ttl <= 1 {
-		t.Fatalf("TTL update did not reach Avahi: got %d", ttl)
-	}
 }
 
 //nolint:gocognit // Keep the state-change and shutdown assertions in one lifecycle check.
@@ -239,10 +233,6 @@ func TestPublisherCloseAfterStateChanges(t *testing.T) {
 
 	if err = observer.Object(avahiService, group.Path()).Call(entryGroupInterface+".GetState", 0).Err; err == nil {
 		t.Fatal("registration survived Close")
-	}
-
-	if err = publisher.PublishCNAME(name, 600); err == nil {
-		t.Fatal("publication on a closed connection succeeded")
 	}
 }
 
@@ -360,8 +350,28 @@ func TestWatchEndsOnHostNameChange(t *testing.T) {
 	case <-time.After(5 * time.Second):
 		t.Fatal("Watch did not end after the host name change")
 	}
-	if err = ChangeErr(ctx); !errors.Is(err, ErrAvahiChanged) {
-		t.Fatalf("ChangeErr() = %v, want %v", err, ErrAvahiChanged)
+	if err = WatchErr(ctx); !errors.Is(err, ErrRecordsLost) {
+		t.Fatalf("WatchErr() = %v, want %v", err, ErrRecordsLost)
+	}
+}
+
+func TestWatchEndsWhenConnectionCloses(t *testing.T) {
+	publisher, err := NewPublisher()
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx := publisher.Watch(t.Context())
+
+	// The D-Bus library closes the connection when the bus goes away.
+	publisher.Close()
+
+	select {
+	case <-ctx.Done():
+	case <-time.After(time.Second):
+		t.Fatal("Watch did not end after the connection closed")
+	}
+	if err = WatchErr(ctx); !errors.Is(err, ErrRecordsLost) {
+		t.Fatalf("WatchErr() = %v, want %v", err, ErrRecordsLost)
 	}
 }
 
@@ -494,7 +504,7 @@ func TestPublisherCLI(t *testing.T) {
 		t.Run(mode, func(t *testing.T) {
 			args := []string{"--debug", mode, "--ttl", "1", "--fqdn", "cli.local."}
 			if mode == "cname" {
-				args = append(args, "--interval", "1", "first", "second")
+				args = append(args, "first", "second")
 			}
 
 			command := exec.Command(binaryPath, args...)
@@ -519,8 +529,6 @@ func TestPublisherCLI(t *testing.T) {
 			// Avahi refuses these names. The subdomain mode must skip them and continue.
 			sendMulticastQueries(t, `\000.cli.local.`, `\195.cli.local.`, `a\ b.cli.local.`)
 			assertMulticastCNAME(t, "second.cli.local.", fqdn)
-			time.Sleep(1100 * time.Millisecond) // Cross the interval of the cname mode.
-			assertMulticastCNAME(t, "first.cli.local.", fqdn)
 
 			if signalErr := command.Process.Signal(syscall.SIGTERM); signalErr != nil {
 				t.Fatal(signalErr)
@@ -538,7 +546,7 @@ func TestPublisherCLI(t *testing.T) {
 	}
 }
 
-func assertCNAME(t *testing.T, address, name, target string) uint32 {
+func assertCNAME(t *testing.T, address, name, target string) {
 	t.Helper()
 
 	client := dns.Client{Timeout: time.Second}
@@ -547,7 +555,7 @@ func assertCNAME(t *testing.T, address, name, target string) uint32 {
 	response, _, err := client.Exchange(query, address)
 	if err != nil {
 		t.Errorf("resolve %s after repeated publication: %v", name, err)
-		return 0
+		return
 	}
 
 	for _, record := range response.Answer {
@@ -557,12 +565,11 @@ func assertCNAME(t *testing.T, address, name, target string) uint32 {
 			cname.Target == target &&
 			cname.Hdr.Ttl > 0 {
 			t.Logf("%s", response)
-			return cname.Hdr.Ttl
+			return
 		}
 	}
 
 	t.Errorf("missing CNAME %s -> %s: %s", name, target, response)
-	return 0
 }
 
 func sendMulticastQueries(t *testing.T, names ...string) {

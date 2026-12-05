@@ -166,8 +166,7 @@ go-avahi-cname cname git photos.local.
 - `photos.local.` ends with a dot, so the tool uses it as it is. Without the
   dot, it becomes `photos.local.myhost.local`.
 
-The names stay until the tool stops. Every 5 minutes (`--interval`), the tool
-checks that Avahi still has them. If not, the tool stops.
+The names stay until the tool stops.
 
 ## Options
 
@@ -175,7 +174,6 @@ checks that Avahi still has them. If not, the tool stops.
 | --------------- | ----------- | -------------------- | --------- | --------------------------------------------------------- |
 | `--ttl`         | `TTL`       | `600`                | both      | Seconds that clients can keep a record in their cache     |
 | `--fqdn`        | `FQDN`      | host name from Avahi | both      | Domain for the names, for example `lab.local`. The names still point to the host |
-| `--interval`    | `INTERVAL`  | `300`                | `cname`   | Seconds between checks of the records in Avahi            |
 | `--debug`, `-d` | `DEBUG`     | `false`              | both      | Show each step in the log                                 |
 
 The environment variables are useful in Docker. Run
@@ -428,12 +426,15 @@ in `/etc/avahi/avahi-daemon.conf` on the server helps
 - The Go module path is now `github.com/grishy/go-avahi-cname/v3`. `go install`
   with `@latest` now installs the latest version.
 - The tool stops on errors that it cannot repair, and when Avahi restarts or
-  changes the host name. Before, it tried again or continued with old data.
+  changes the host name, or when the D-Bus connection closes. Before, it tried
+  again or continued with old data.
   Use a restart policy (see [Installation](#installation)).
 - Logs and errors go to stderr, not stdout.
 - `--version` prints one line.
 - The container runs as the user `nobody` (65534), not as root.
-- `--ttl 0` and `--interval 0` are errors.
+- `--ttl 0` is an error.
+- `--interval` and `INTERVAL` have no effect. The tool publishes the names one
+  time and sees at once when Avahi loses them.
 - Release binaries are for Linux and FreeBSD. There are no macOS binaries: they
   did not work, because macOS has no Avahi.
 

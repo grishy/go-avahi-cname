@@ -5,7 +5,6 @@ import (
 	"context"
 	"errors"
 	"log/slog"
-	"time"
 
 	"github.com/miekg/dns"
 	"github.com/urfave/cli/v3"
@@ -20,13 +19,8 @@ func Cname() *cli.Command {
 		ArgsUsage: "NAME...",
 		Flags: []cli.Flag{
 			ttlFlag(),
-			&cli.Uint32Flag{
-				Name:      "interval",
-				Value:     300,
-				Sources:   cli.EnvVars("INTERVAL"),
-				Usage:     "time in seconds between checks of the records in Avahi",
-				Validator: positive,
-			},
+			// v2 used --interval. Accept it, so that old commands still start.
+			&cli.Uint32Flag{Name: "interval", Sources: cli.EnvVars("INTERVAL"), Hidden: true},
 			fqdnFlag("domain to add to each name that does not end with a dot"),
 		},
 		Action: runCname,
@@ -46,28 +40,21 @@ func runCname(ctx context.Context, c *cli.Command) error {
 
 	cnames := fullNames(cmp.Or(c.String("fqdn"), publisher.FQDN()), c.Args().Slice())
 	ttl := c.Uint32("ttl")
-	interval := time.Duration(c.Uint32("interval")) * time.Second
+	if c.IsSet("interval") {
+		slog.Warn("--interval and INTERVAL have no effect since v3")
+	}
+
 	ctx = publisher.Watch(ctx)
-	slog.Info("publishing CNAMEs", "cnames", cnames, "target", publisher.FQDN(), "ttl", ttl, "interval", interval)
-
-	// The first call registers the records. Avahi keeps them, and sends nothing
-	// for the next calls. A next call only finds a lost registration.
-	// An error or an Avahi change stops the command.
-	ticker := time.NewTicker(interval)
-	defer ticker.Stop()
-	for {
-		for _, cname := range cnames {
-			if err = publisher.PublishCNAME(cname, ttl); err != nil {
-				return err
-			}
-		}
-
-		select {
-		case <-ticker.C:
-		case <-ctx.Done():
-			return avahi.ChangeErr(ctx)
+	for _, cname := range cnames {
+		if err = publisher.PublishCNAME(cname, ttl); err != nil {
+			return err
 		}
 	}
+	slog.Info("published CNAMEs", "cnames", cnames, "target", publisher.FQDN(), "ttl", ttl)
+
+	// Avahi keeps the records until the connection closes.
+	<-ctx.Done()
+	return avahi.WatchErr(ctx)
 }
 
 func fullNames(domain string, names []string) []string {

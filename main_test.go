@@ -21,21 +21,19 @@ func TestCLICompatibility(t *testing.T) {
 	t.Cleanup(func() { slog.SetDefault(originalLogger) })
 
 	tests := []struct {
-		name     string
-		args     []string
-		env      map[string]string
-		ttl      uint32
-		interval uint32
-		fqdn     string
-		debug    bool
-		names    []string
+		name  string
+		args  []string
+		env   map[string]string
+		ttl   uint32
+		fqdn  string
+		debug bool
+		names []string
 	}{
 		{
-			name:     "cname defaults",
-			args:     []string{"cname", "first", "second"},
-			ttl:      600,
-			interval: 300,
-			names:    []string{"first", "second"},
+			name:  "cname defaults",
+			args:  []string{"cname", "first", "second"},
+			ttl:   600,
+			names: []string{"first", "second"},
 		},
 		{
 			name: "subdomain defaults",
@@ -43,14 +41,13 @@ func TestCLICompatibility(t *testing.T) {
 			ttl:  600,
 		},
 		{
-			name:     "environment",
-			args:     []string{"cname", "first"},
-			env:      map[string]string{"TTL": "42", "INTERVAL": "12", "FQDN": "env.local.", "DEBUG": "true"},
-			ttl:      42,
-			interval: 12,
-			fqdn:     "env.local.",
-			debug:    true,
-			names:    []string{"first"},
+			name:  "environment",
+			args:  []string{"cname", "first"},
+			env:   map[string]string{"TTL": "42", "INTERVAL": "12", "FQDN": "env.local.", "DEBUG": "true"},
+			ttl:   42,
+			fqdn:  "env.local.",
+			debug: true,
+			names: []string{"first"},
 		},
 		{
 			name: "flags override environment",
@@ -59,17 +56,14 @@ func TestCLICompatibility(t *testing.T) {
 				"cname",
 				"--ttl",
 				"2",
-				"--interval",
-				"3",
 				"--fqdn",
 				"flag.local.",
 				"first",
 			},
-			env:      map[string]string{"TTL": "42", "INTERVAL": "12", "FQDN": "env.local.", "DEBUG": "true"},
-			ttl:      2,
-			interval: 3,
-			fqdn:     "flag.local.",
-			names:    []string{"first"},
+			env:   map[string]string{"TTL": "42", "INTERVAL": "12", "FQDN": "env.local.", "DEBUG": "true"},
+			ttl:   2,
+			fqdn:  "flag.local.",
+			names: []string{"first"},
 		},
 		{
 			name:  "debug alias and subdomain flags",
@@ -79,18 +73,22 @@ func TestCLICompatibility(t *testing.T) {
 			debug: true,
 		},
 		{
-			name:     "flags after a name are parsed",
-			args:     []string{"cname", "first", "--ttl", "2"},
-			ttl:      2,
-			interval: 300,
-			names:    []string{"first"},
+			name:  "flags after a name are parsed",
+			args:  []string{"cname", "first", "--ttl", "2"},
+			ttl:   2,
+			names: []string{"first"},
 		},
 		{
-			name:     "double dash",
-			args:     []string{"cname", "--", "--help"},
-			ttl:      600,
-			interval: 300,
-			names:    []string{"--help"},
+			name:  "v2 interval flag is accepted",
+			args:  []string{"cname", "--interval", "0", "first"},
+			ttl:   600,
+			names: []string{"first"},
+		},
+		{
+			name:  "double dash",
+			args:  []string{"cname", "--", "--help"},
+			ttl:   600,
+			names: []string{"--help"},
 		},
 	}
 
@@ -135,9 +133,6 @@ func TestCLICompatibility(t *testing.T) {
 					parsed.Bool("debug"),
 				)
 			}
-			if parsed.Name == "cname" && parsed.Uint32("interval") != tt.interval {
-				t.Errorf("interval=%d, want %d", parsed.Uint32("interval"), tt.interval)
-			}
 			if !slices.Equal(parsed.Args().Slice(), tt.names) {
 				t.Errorf("names=%q, want %q", parsed.Args().Slice(), tt.names)
 			}
@@ -151,7 +146,6 @@ func TestCLICompatibility(t *testing.T) {
 // main prints the error one time, so the cli library must not print it.
 func TestCLIRejectsInvalidInput(t *testing.T) {
 	tests := [][]string{
-		{"cname", "--interval", "0", "first"},
 		{"cname", "--ttl", "0", "first"},
 		{"subdomain", "--ttl", "0"},
 		{"cname", "--ttl", "4294967296", "first"},

@@ -15,13 +15,12 @@ const (
 	avahiService        = "org.freedesktop.Avahi"
 	serverInterface     = avahiService + ".Server"
 	entryGroupInterface = avahiService + ".EntryGroup"
-	publishUpdate       = uint32(64) // AVAHI_PUBLISH_UPDATE
 	maxDynamicNames     = 256
 )
 
-// ErrAvahiChanged tells that Avahi restarted or changed its host name. Then the
-// records are lost or point to the old name, and the publisher cannot repair them.
-var ErrAvahiChanged = errors.New("the Avahi daemon restarted or changed the host name")
+// ErrRecordsLost tells that the records are gone or point to an old host name.
+// The publisher cannot repair them. A new publisher publishes them again.
+var ErrRecordsLost = errors.New("the CNAME records are lost")
 
 type cnameRegistration struct {
 	group            dbus.BusObject
@@ -130,8 +129,8 @@ func (p *Publisher) FQDN() string {
 	return p.fqdn
 }
 
-// Watch returns a copy of ctx. When Avahi restarts or changes its host name,
-// Watch cancels the copy with ErrAvahiChanged as the cause.
+// Watch returns a copy of ctx. When the records are lost, Watch cancels the
+// copy with ErrRecordsLost as the cause.
 func (p *Publisher) Watch(ctx context.Context) context.Context {
 	ctx, cancel := context.WithCancelCause(ctx)
 	go func() {
@@ -141,11 +140,14 @@ func (p *Publisher) Watch(ctx context.Context) context.Context {
 				return
 			case sig, ok := <-p.signals:
 				if !ok {
-					return // Close was called.
+					// The D-Bus library closes the channel when the connection closes.
+					// Avahi then frees the groups of the connection.
+					cancel(fmt.Errorf("%w: the D-Bus connection closed", ErrRecordsLost))
+					return
 				}
 				if avahiChanged(sig, p.avahiOwner) {
 					slog.Debug("Avahi changed", "signal", sig.Name, "body", sig.Body)
-					cancel(ErrAvahiChanged)
+					cancel(fmt.Errorf("%w: Avahi restarted or changed the host name", ErrRecordsLost))
 					return
 				}
 			}
@@ -154,9 +156,9 @@ func (p *Publisher) Watch(ctx context.Context) context.Context {
 	return ctx
 }
 
-// ChangeErr returns ErrAvahiChanged if Watch ended ctx. Else it returns nil.
-func ChangeErr(ctx context.Context) error {
-	if err := context.Cause(ctx); errors.Is(err, ErrAvahiChanged) {
+// WatchErr returns the cause if Watch ended ctx. Else it returns nil.
+func WatchErr(ctx context.Context) error {
+	if err := context.Cause(ctx); errors.Is(err, ErrRecordsLost) {
 		return err
 	}
 	return nil
@@ -178,63 +180,25 @@ func avahiChanged(sig *dbus.Signal, avahiOwner string) bool {
 	return false
 }
 
-// PublishCNAME adds a CNAME record for cname, or updates it. A dynamic
-// publisher evicts the least recently used name at its limit. Explicit names
-// stay until Close. TTL controls client caching, not how long the record stays.
-// Avahi checks the name. Calls must be serial.
+// PublishCNAME adds a CNAME record for cname. If the record exists, it only marks
+// cname as used. A dynamic publisher removes the least recently used name at its
+// limit. Explicit names stay until Close. TTL controls client caching, not how
+// long the record stays. Avahi checks the name. Calls must be serial.
 func (p *Publisher) PublishCNAME(cname string, ttl uint32) error {
-	slog.Debug("publishing CNAME", "cname", cname, "ttl", ttl)
 	cname = dns.CanonicalName(cname)
 	registration, exists := p.registrations[cname]
-	flags := publishUpdate
-
 	if !exists {
-		// A new name gets its own group so it cannot interrupt another
-		// name's registration. Reset/Commit on every query can starve Avahi.
-		var groupPath dbus.ObjectPath
-		if err := p.avahiServer.Call(serverInterface+".EntryGroupNew", 0).Store(&groupPath); err != nil {
-			return fmt.Errorf("create entry group for %s: %w", cname, err)
-		}
-
-		registration.group = p.busConn.Object(avahiService, groupPath)
-		flags = 0
-	}
-
-	err := registration.group.Call(
-		entryGroupInterface+".AddRecord",
-		0,
-		int32(-1), // All interfaces.
-		int32(-1), // Both IP protocols.
-		flags,
-		cname,
-		uint16(dns.ClassINET),
-		dns.TypeCNAME,
-		ttl,
-		p.targetRData,
-	).Err
-
-	if !exists {
-		// A new group needs Commit. UPDATE on an existing group does not.
-		if err == nil {
-			err = registration.group.Call(entryGroupInterface+".Commit", 0).Err
-		}
+		group, err := p.addGroup(cname, ttl)
 		if err != nil {
-			if freeErr := registration.group.Call(entryGroupInterface+".Free", 0).Err; freeErr != nil {
-				slog.Debug("failed to free rejected CNAME", "cname", cname, "error", freeErr)
-			}
+			return fmt.Errorf("publish CNAME %s: %w", cname, err)
 		}
-	}
-	if err != nil {
-		return fmt.Errorf("publish CNAME %s: %w", cname, err)
+		registration.group = group
+		slog.Debug("published CNAME", "cname", cname, "ttl", ttl)
 	}
 
 	p.useSequence++
 	registration.lastUsedSequence = p.useSequence
 	p.registrations[cname] = registration
-
-	if !exists {
-		slog.Debug("registered CNAME", "cname", cname, "count", len(p.registrations))
-	}
 
 	// Evict only after Avahi accepts the new name, so a refused name keeps the
 	// others. The new name is the most recently used, so it stays.
@@ -242,6 +206,39 @@ func (p *Publisher) PublishCNAME(cname string, ttl uint32) error {
 		return p.evictLeastRecentlyUsed()
 	}
 	return nil
+}
+
+// addGroup publishes cname in a new entry group. One group for each name lets
+// names come and go without a Reset and Commit of the others, which can starve Avahi.
+func (p *Publisher) addGroup(cname string, ttl uint32) (dbus.BusObject, error) {
+	var groupPath dbus.ObjectPath
+	if err := p.avahiServer.Call(serverInterface+".EntryGroupNew", 0).Store(&groupPath); err != nil {
+		return nil, fmt.Errorf("create entry group: %w", err)
+	}
+	group := p.busConn.Object(avahiService, groupPath)
+
+	err := group.Call(
+		entryGroupInterface+".AddRecord",
+		0,
+		int32(-1), // All interfaces.
+		int32(-1), // Both IP protocols.
+		uint32(0), // No flags: the record is shared, not unique.
+		cname,
+		uint16(dns.ClassINET),
+		dns.TypeCNAME,
+		ttl,
+		p.targetRData,
+	).Err
+	if err == nil {
+		err = group.Call(entryGroupInterface+".Commit", 0).Err
+	}
+	if err != nil {
+		if freeErr := group.Call(entryGroupInterface+".Free", 0).Err; freeErr != nil {
+			slog.Debug("failed to free rejected CNAME", "cname", cname, "error", freeErr)
+		}
+		return nil, err
+	}
+	return group, nil
 }
 
 // IsInvalidName tells if Avahi refused a name because it is not valid.

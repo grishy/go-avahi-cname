@@ -55,7 +55,7 @@ func runSubdomain(ctx context.Context, c *cli.Command) error {
 		n, _, readErr := conn.ReadFromUDP(buf)
 		if readErr != nil {
 			if ctx.Err() != nil {
-				return avahi.ChangeErr(ctx)
+				return avahi.WatchErr(ctx)
 			}
 			return fmt.Errorf("read mDNS packet: %w", readErr)
 		}
