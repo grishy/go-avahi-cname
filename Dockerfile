@@ -8,8 +8,6 @@ FROM docker.io/golang:1.27.1-alpine3.24 AS builder
 WORKDIR /build
 
 ARG VERSION
-ARG COMMIT
-ARG DATE
 
 COPY go.mod go.sum ./
 RUN go mod download
@@ -17,10 +15,7 @@ RUN go mod download
 COPY . .
 RUN CGO_ENABLED=0 \
     go build \
-    -ldflags="-w -s \
-    -X main.version='${VERSION}' \
-    -X main.commit='${COMMIT}' \
-    -X main.date='${DATE}'" \
+    -ldflags="-w -s -X main.version=${VERSION}" \
     -o /go-avahi-cname
 
 # STAGE 2: build the container to run

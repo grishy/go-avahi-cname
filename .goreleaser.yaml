@@ -13,8 +13,6 @@ builds:
     ldflags:
       - -w -s
       - -X main.version={{.Version}}
-      - -X main.commit={{.ShortCommit}}
-      - -X main.date={{.CommitDate}}
     goos:
       - linux
       - darwin

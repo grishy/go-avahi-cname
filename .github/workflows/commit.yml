@@ -144,7 +144,5 @@ jobs:
           labels: ${{ steps.meta.outputs.labels }}
           build-args: |
             VERSION=${{ fromJSON(steps.goreleaser.outputs.metadata).version }}
-            COMMIT=${{ fromJSON(steps.goreleaser.outputs.metadata).commit }}
-            DATE=${{ fromJSON(steps.goreleaser.outputs.metadata).date }}
           cache-from: type=gha
           cache-to: type=gha,mode=max

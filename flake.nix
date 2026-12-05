@@ -32,8 +32,6 @@
               "-s"
               "-w"
               "-X main.version=${version}"
-              "-X main.commit=${self.shortRev or "dirty"}"
-              "-X main.date=1970-01-01T00:00:00Z"
             ];
 
             meta = {
