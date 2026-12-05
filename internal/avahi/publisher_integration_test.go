@@ -448,6 +448,37 @@ func sendSignal(t *testing.T, conn *dbus.Conn, destination string, path dbus.Obj
 	}
 }
 
+func TestHostNameWithEscapedCharacter(t *testing.T) {
+	renamer, err := NewPublisher()
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(renamer.Close)
+	var hostName string
+	if err = renamer.avahiServer.Call(serverInterface+".GetHostName", 0).Store(&hostName); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { setHostName(t, renamer.avahiServer, hostName) })
+	setHostName(t, renamer.avahiServer, "cname test")
+
+	publisher, err := NewPublisher()
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(publisher.Close)
+	t.Logf("FQDN from Avahi: %q, RDATA: %d bytes", publisher.Fqdn(), len(publisher.targetRData))
+	if _, end, unpackErr := dns.UnpackDomainName(
+		publisher.targetRData,
+		0,
+	); unpackErr != nil ||
+		end != len(publisher.targetRData) {
+		t.Errorf("RDATA has %d bytes, the name uses %d (error %v)", len(publisher.targetRData), end, unpackErr)
+	}
+	if err = publisher.PublishCNAME("x."+publisher.Fqdn(), 600); err != nil {
+		t.Fatal(err)
+	}
+}
+
 // publishAll publishes each name, as the cname command does.
 func publishAll(t *testing.T, publisher *Publisher, names []string, ttl uint32) {
 	t.Helper()

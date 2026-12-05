@@ -102,14 +102,15 @@ func newPublisher(registrationLimit int) (*Publisher, error) {
 
 	fqdn := dns.Fqdn(avahiFQDN)
 
-	// CNAME RDATA contains the target hostname in DNS wire format,
-	// including its terminating zero byte.
+	// CNAME RDATA is the target name in DNS wire format. An escape such as
+	// \032 is one byte on the wire, so the packed name can be shorter.
 	targetRData := make([]byte, len(fqdn)+1)
-	_, err = dns.PackDomainName(fqdn, targetRData, 0, nil, false)
+	n, err := dns.PackDomainName(fqdn, targetRData, 0, nil, false)
 	if err != nil {
 		_ = busConn.Close()
 		return nil, fmt.Errorf("failed to pack FQDN into RDATA: %w", err)
 	}
+	targetRData = targetRData[:n]
 
 	slog.Debug("publisher created successfully", "fqdn", fqdn)
 
