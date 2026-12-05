@@ -196,7 +196,7 @@ func avahiChanged(sig *dbus.Signal, avahiOwner string) bool {
 func (p *Publisher) PublishCNAMES(cnames []string, ttl uint32) error {
 	slog.Debug("publishing CNAMEs", "count", len(cnames), "ttl", ttl)
 
-	// Reject invalid input before it can evict a working registration.
+	// Check all input before the first change, so bad input changes nothing.
 	if ttl == 0 {
 		return errors.New("CNAME TTL must be greater than zero")
 	}
@@ -222,12 +222,6 @@ func (p *Publisher) publishCNAME(cname string, ttl uint32) error {
 	flags := publishUpdate
 
 	if !exists {
-		if p.registrationLimit > 0 && len(p.registrations) >= p.registrationLimit {
-			if err := p.evictLeastRecentlyUsed(); err != nil {
-				return err
-			}
-		}
-
 		// A new name gets its own group so it cannot interrupt another
 		// name's registration. Reset/Commit on every query can starve Avahi.
 		var groupPath dbus.ObjectPath
@@ -274,6 +268,11 @@ func (p *Publisher) publishCNAME(cname string, ttl uint32) error {
 		slog.Debug("registered CNAME", "cname", cname, "count", len(p.registrations))
 	}
 
+	// Evict only after Avahi accepts the new name, so a refused name keeps the
+	// others. The new name is the most recently used, so it stays.
+	if p.registrationLimit > 0 && len(p.registrations) > p.registrationLimit {
+		return p.evictLeastRecentlyUsed()
+	}
 	return nil
 }
 

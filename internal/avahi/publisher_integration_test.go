@@ -134,6 +134,10 @@ func TestDynamicPublisherEvictsOldest(t *testing.T) {
 			name: strings.Repeat("x", 64) + "." + publisher.Fqdn(),
 			ttl:  600,
 		},
+		{
+			name: `a\ b.` + publisher.Fqdn(), // Avahi refuses it.
+			ttl:  600,
+		},
 	}
 	for _, invalid := range invalidRequests {
 		if err = publisher.PublishCNAMES([]string{invalid.name}, invalid.ttl); err == nil {
@@ -426,25 +430,35 @@ func TestWatchIgnoresSignalsFromOtherClients(t *testing.T) {
 		t.Fatal(err)
 	}
 	// A signal with a destination does not go through the match rules.
-	ownerChanged := &dbus.Message{
-		Type: dbus.TypeSignal,
-		Headers: map[dbus.HeaderField]dbus.Variant{
-			dbus.FieldPath:        dbus.MakeVariant(dbus.ObjectPath("/org/freedesktop/DBus")),
-			dbus.FieldInterface:   dbus.MakeVariant("org.freedesktop.DBus"),
-			dbus.FieldMember:      dbus.MakeVariant("NameOwnerChanged"),
-			dbus.FieldDestination: dbus.MakeVariant(publisher.busConn.Names()[0]),
-			dbus.FieldSignature:   dbus.MakeVariant(dbus.SignatureOf("", "", "")),
-		},
-		Body: []any{avahiService, publisher.avahiOwner, ""},
-	}
-	if call := other.Send(ownerChanged, nil); call.Err != nil {
-		t.Fatal(call.Err)
-	}
+	destination := publisher.busConn.Names()[0]
+	sendSignal(t, other, destination, "/", serverInterface+".StateChanged", serverCollision, "")
+	sendSignal(t, other, destination, "/org/freedesktop/DBus", "org.freedesktop.DBus.NameOwnerChanged",
+		avahiService, publisher.avahiOwner, "")
 
 	select {
 	case <-ctx.Done():
 		t.Fatalf("Watch ended on a signal from another client: %v", context.Cause(ctx))
 	case <-time.After(time.Second):
+	}
+}
+
+// sendSignal sends a signal to one bus client only.
+func sendSignal(t *testing.T, conn *dbus.Conn, destination string, path dbus.ObjectPath, name string, body ...any) {
+	t.Helper()
+	dot := strings.LastIndex(name, ".")
+	msg := &dbus.Message{
+		Type: dbus.TypeSignal,
+		Headers: map[dbus.HeaderField]dbus.Variant{
+			dbus.FieldPath:        dbus.MakeVariant(path),
+			dbus.FieldInterface:   dbus.MakeVariant(name[:dot]),
+			dbus.FieldMember:      dbus.MakeVariant(name[dot+1:]),
+			dbus.FieldDestination: dbus.MakeVariant(destination),
+			dbus.FieldSignature:   dbus.MakeVariant(dbus.SignatureOf(body...)),
+		},
+		Body: body,
+	}
+	if call := conn.Send(msg, nil); call.Err != nil {
+		t.Fatal(call.Err)
 	}
 }
 
