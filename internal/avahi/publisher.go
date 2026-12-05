@@ -16,6 +16,11 @@ const (
 	serverInterface     = avahiService + ".Server"
 	entryGroupInterface = avahiService + ".EntryGroup"
 	maxDynamicNames     = 256
+
+	allInterfaces = int32(-1)
+	allProtocols  = int32(-1)
+	// No AVAHI_PUBLISH_UNIQUE flag: Avahi does no conflict check for a shared record.
+	sharedRecord = uint32(0)
 )
 
 // ErrRecordsLost tells that the records are gone or point to an old host name.
@@ -30,14 +35,14 @@ type cnameRegistration struct {
 type Publisher struct {
 	busConn     *dbus.Conn
 	avahiServer dbus.BusObject
-	avahiOwner  string // The unique bus name of Avahi. Only it sends Avahi signals.
+	avahiOwner  string
 	signals     chan *dbus.Signal
 
 	fqdn        string
 	targetRData []byte
 
 	registrations     map[string]cnameRegistration
-	registrationLimit int // Zero means registrations persist until Close.
+	registrationLimit int
 	useSequence       uint64
 }
 
@@ -46,14 +51,15 @@ func NewPublisher() (*Publisher, error) {
 	return newPublisher(0)
 }
 
-// NewDynamicPublisher keeps the 256 most recently queried names registered.
-// Evicted names can be registered again when another query arrives.
+// NewDynamicPublisher keeps the 256 most recently used names. PublishCNAME can
+// add an evicted name again.
 func NewDynamicPublisher() (*Publisher, error) {
 	return newPublisher(maxDynamicNames)
 }
 
 func newPublisher(registrationLimit int) (_ *Publisher, err error) {
-	// Own the connection: closing it also releases every Avahi registration.
+	// ConnectSystemBus opens a private connection. When it closes, Avahi removes
+	// all records of the publisher.
 	busConn, err := dbus.ConnectSystemBus()
 	if err != nil {
 		return nil, fmt.Errorf("connect to system bus: %w", err)
@@ -64,8 +70,7 @@ func newPublisher(registrationLimit int) (_ *Publisher, err error) {
 		}
 	}()
 
-	// Subscribe before the host name is read, so that no change is missed.
-	// Avahi also sends the EntryGroup signals of this connection to it.
+	// Subscribe before you read the host name, so that no later change is lost.
 	err = errors.Join(
 		busConn.AddMatchSignal(
 			dbus.WithMatchSender(avahiService),
@@ -91,8 +96,8 @@ func newPublisher(registrationLimit int) (_ *Publisher, err error) {
 		return nil, fmt.Errorf("get FQDN from Avahi: %w", err)
 	}
 
-	// Any bus client can send a signal with the Avahi interface. The bus sets
-	// the sender, so the sender tells the real signals from the others.
+	// Any bus client can send a signal with the Avahi interface. Only the bus
+	// sets the sender, so Watch accepts Avahi signals only from this name.
 	var avahiOwner string
 	err = busConn.BusObject().Call(busService+".GetNameOwner", 0, avahiService).Store(&avahiOwner)
 	if err != nil {
@@ -156,7 +161,7 @@ func (p *Publisher) Watch(ctx context.Context) context.Context {
 	return ctx
 }
 
-// WatchErr returns the cause if Watch ended ctx. Else it returns nil.
+// WatchErr returns the cause if Watch ended ctx. If not, it returns nil.
 func WatchErr(ctx context.Context) error {
 	if err := context.Cause(ctx); errors.Is(err, ErrRecordsLost) {
 		return err
@@ -164,9 +169,9 @@ func WatchErr(ctx context.Context) error {
 	return nil
 }
 
-// avahiChanged tells if sig starts a change that makes the registrations invalid.
-// The signal that ends the change is ignored, so that a new process that starts
-// during the change does not stop again.
+// avahiChanged tells if sig starts a change that makes the records invalid. It
+// ignores the signal that ends the change, so that a process that starts during
+// the change does not stop again.
 func avahiChanged(sig *dbus.Signal, avahiOwner string) bool {
 	switch sig.Name {
 	case serverInterface + ".StateChanged":
@@ -180,10 +185,9 @@ func avahiChanged(sig *dbus.Signal, avahiOwner string) bool {
 	return false
 }
 
-// PublishCNAME adds a CNAME record for cname. If the record exists, it only marks
-// cname as used. A dynamic publisher removes the least recently used name at its
-// limit. Explicit names stay until Close. TTL controls client caching, not how
-// long the record stays. Avahi checks the name. Calls must be serial.
+// PublishCNAME adds a CNAME record for cname, or marks a known cname as used.
+// A dynamic publisher then evicts the least recently used name above its limit.
+// TTL controls client caching, not how long the record stays. Calls must be serial.
 func (p *Publisher) PublishCNAME(cname string, ttl uint32) error {
 	cname = dns.CanonicalName(cname)
 	registration, exists := p.registrations[cname]
@@ -200,16 +204,16 @@ func (p *Publisher) PublishCNAME(cname string, ttl uint32) error {
 	registration.lastUsedSequence = p.useSequence
 	p.registrations[cname] = registration
 
-	// Evict only after Avahi accepts the new name, so a refused name keeps the
-	// others. The new name is the most recently used, so it stays.
+	// Evict after Avahi accepts the new name, so that a refused name does not
+	// remove another name. The new name is the most recently used, so it stays.
 	if p.registrationLimit > 0 && len(p.registrations) > p.registrationLimit {
 		return p.evictLeastRecentlyUsed()
 	}
 	return nil
 }
 
-// addGroup publishes cname in a new entry group. One group for each name lets
-// names come and go without a Reset and Commit of the others, which can starve Avahi.
+// addGroup publishes cname in its own entry group. Then a new or evicted name
+// does not restart the registration of the other names.
 func (p *Publisher) addGroup(cname string, ttl uint32) (dbus.BusObject, error) {
 	var groupPath dbus.ObjectPath
 	if err := p.avahiServer.Call(serverInterface+".EntryGroupNew", 0).Store(&groupPath); err != nil {
@@ -220,9 +224,9 @@ func (p *Publisher) addGroup(cname string, ttl uint32) (dbus.BusObject, error) {
 	err := group.Call(
 		entryGroupInterface+".AddRecord",
 		0,
-		int32(-1), // All interfaces.
-		int32(-1), // Both IP protocols.
-		uint32(0), // No flags: the record is shared, not unique.
+		allInterfaces,
+		allProtocols,
+		sharedRecord,
 		cname,
 		uint16(dns.ClassINET),
 		dns.TypeCNAME,
@@ -234,7 +238,7 @@ func (p *Publisher) addGroup(cname string, ttl uint32) (dbus.BusObject, error) {
 	}
 	if err != nil {
 		if freeErr := group.Call(entryGroupInterface+".Free", 0).Err; freeErr != nil {
-			slog.Debug("failed to free rejected CNAME", "cname", cname, "error", freeErr)
+			slog.Debug("cannot free the group of a refused CNAME", "cname", cname, "error", freeErr)
 		}
 		return nil, err
 	}
@@ -267,6 +271,6 @@ func (p *Publisher) evictLeastRecentlyUsed() error {
 
 func (p *Publisher) Close() {
 	if err := p.busConn.Close(); err != nil {
-		slog.Debug("failed to close D-Bus connection", "error", err)
+		slog.Debug("cannot close D-Bus connection", "error", err)
 	}
 }

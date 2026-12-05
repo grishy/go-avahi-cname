@@ -1,5 +1,4 @@
 # yaml-language-server: $schema=https://goreleaser.com/static/schema.json
-# https://github.com/goreleaser/goreleaser/pull/4391
 version: 2
 
 # Without this, GoReleaser can take the name "v3" from the go.mod module path.
@@ -8,7 +7,6 @@ project_name: go-avahi-cname
 report_sizes: true
 
 builds:
-  # https://goreleaser.com/customization/builds/go/
   - env:
       - CGO_ENABLED=0
     flags:
@@ -66,15 +64,12 @@ dockers_v2:
       - "{{ if not .IsSnapshot }}--provenance=true{{ end }}"
 
 archives:
-  # https://goreleaser.com/customization/archive/
   - formats: ["tar.gz"]
 
 checksum:
-  # https://goreleaser.com/customization/checksum/
   name_template: "checksums.txt"
 
 release:
-  # https://goreleaser.com/customization/release/
   target_commitish: "{{ .Commit }}"
   mode: replace
   header: |
@@ -85,7 +80,6 @@ release:
   skip_upload: false
 
 changelog:
-  # https://goreleaser.com/customization/changelog/
   sort: asc
   filters:
     exclude:

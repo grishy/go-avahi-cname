@@ -44,8 +44,6 @@ func TestMatchingQuestionNames(t *testing.T) {
 			name: "exact fqdn is not a subdomain",
 			fqdn: "lab.local.",
 			question: []dns.Question{
-				// "lab.local." does not have a subdomain prefix before the
-				// suffix ".lab.local.", so it must not match.
 				{Name: "lab.local.", Qtype: dns.TypeA, Qclass: dns.ClassINET},
 			},
 			want: []string{},

@@ -19,7 +19,7 @@ func Cname() *cli.Command {
 		ArgsUsage: "NAME...",
 		Flags: []cli.Flag{
 			ttlFlag(),
-			// v2 used --interval. Accept it, so that old commands still start.
+			// v2 had --interval. Accept it, so that old commands still start.
 			&cli.Uint32Flag{Name: "interval", Sources: cli.EnvVars("INTERVAL"), Hidden: true},
 			fqdnFlag("domain to add to each name that does not end with a dot"),
 		},

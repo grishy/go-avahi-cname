@@ -13,9 +13,7 @@ import (
 	"github.com/urfave/cli/v3"
 )
 
-// Keep each invocation and its observable parsing results together.
-//
-//nolint:gocognit
+//nolint:gocognit // One table keeps each command line next to its results.
 func TestCLICompatibility(t *testing.T) {
 	originalLogger := slog.Default()
 	t.Cleanup(func() { slog.SetDefault(originalLogger) })

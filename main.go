@@ -21,17 +21,18 @@ const (
 	appName          = "go-avahi-cname"
 )
 
-// version is set at build time with -ldflags "-X main.version=...".
-// Builds without .git (Docker, Nix) need it. Other builds get it from Go.
+// GoReleaser and Nix set version with -ldflags "-X main.version=...".
+// Other builds get the version from Go.
 var version string
 
 func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	context.AfterFunc(ctx, func() {
-		stop() // A second signal stops the program at once.
+		// Restore the default handler, so that a second signal stops the program at once.
+		stop()
 		slog.Info("shutting down")
 		time.AfterFunc(forceExitTimeout, func() {
-			slog.Error("shutdown takes too long, stopping now")
+			slog.Error("shutdown takes too long, stop now")
 			os.Exit(1)
 		})
 	})
@@ -67,8 +68,8 @@ More information: https://github.com/grishy/go-avahi-cname`,
 		},
 	}
 
-	// The cli library prints a usage error with the help. main prints it again.
-	// Thus return the error only. Each command needs this: it is not inherited.
+	// main prints usage errors, so the cli library must not print them too.
+	// Commands do not inherit this setting.
 	for _, c := range append(root.Commands, root) {
 		c.OnUsageError = func(_ context.Context, _ *cli.Command, err error, _ bool) error {
 			return err

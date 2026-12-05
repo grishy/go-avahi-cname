@@ -21,7 +21,7 @@ import (
 	"golang.org/x/net/ipv4"
 )
 
-// Run against an isolated Avahi daemon; see CONTRIBUTING.md.
+// The integration tests need an isolated Avahi daemon. See CONTRIBUTING.md.
 func TestPublishCNAMEPreservesRegistrations(t *testing.T) {
 	address := os.Getenv("AVAHI_TEST_ADDRESS")
 	if address == "" {
@@ -37,8 +37,7 @@ func TestPublishCNAMEPreservesRegistrations(t *testing.T) {
 	git := "git." + publisher.FQDN()
 	immich := "immich." + publisher.FQDN()
 
-	// Alternating packets and duplicate A/AAAA questions must not withdraw records
-	// or keep restarting Avahi's registration holdoff.
+	// Repeated and mixed names must not remove the records or restart their registration.
 	for range 30 {
 		publishAll(t, publisher, []string{git, git, immich, "GIT." + publisher.FQDN()}, 600)
 		time.Sleep(50 * time.Millisecond)
@@ -65,11 +64,11 @@ func TestDynamicPublisherEvictsOldest(t *testing.T) {
 	firstRegisteredName := "alias-0." + publisher.FQDN()
 	var firstRegistrationGroup dbus.BusObject
 
-	// Exceed Avahi's default 1,024-object limit while keeping one name active.
+	// Use more names than the 1,024 objects that Avahi allows by default. Keep one name in use.
 	for i := range 1100 {
 		name := fmt.Sprintf("alias-%d.%s", i, publisher.FQDN())
 
-		// Case, duplicates, and an omitted final dot must refresh the same entry.
+		// Other case, a duplicate and no final dot must mark the same name as used.
 		names := []string{
 			strings.ToUpper(frequentlyQueriedName),
 			strings.TrimSuffix(frequentlyQueriedName, "."),
@@ -84,7 +83,7 @@ func TestDynamicPublisherEvictsOldest(t *testing.T) {
 		}
 	}
 
-	// Eviction must release both our registration and the daemon's entry group.
+	// Eviction must also free the entry group in Avahi.
 	if len(publisher.registrations) != maxDynamicNames {
 		t.Fatalf("got %d registrations", len(publisher.registrations))
 	}
@@ -95,7 +94,7 @@ func TestDynamicPublisherEvictsOldest(t *testing.T) {
 		t.Fatal("evicted group still exists in Avahi")
 	}
 
-	// Invalid input at capacity must not evict another valid registration.
+	// A refused name at the limit must not evict another name.
 	sequenceBeforeRejection := publisher.useSequence
 	for _, invalid := range []string{strings.Repeat("x", 64) + "." + publisher.FQDN(), `a\ b.` + publisher.FQDN()} {
 		if err = publisher.PublishCNAME(invalid, 600); !IsInvalidName(err) {
@@ -106,7 +105,7 @@ func TestDynamicPublisherEvictsOldest(t *testing.T) {
 		t.Fatal("invalid input changed registrations")
 	}
 
-	// Eviction is temporary: a later query can register the name again.
+	// PublishCNAME can add an evicted name again.
 	if err = publisher.PublishCNAME(firstRegisteredName, 600); err != nil {
 		t.Fatal(err)
 	}
@@ -145,7 +144,7 @@ func TestExplicitPublisherKeepsNamesBeyondTTLAndDynamicLimit(t *testing.T) {
 	assertCNAME(t, address, names[len(names)-1], publisher.FQDN())
 }
 
-//nolint:gocognit // Keep the state-change and shutdown assertions in one lifecycle check.
+//nolint:gocognit // One test for state changes and then Close.
 func TestPublisherCloseAfterStateChanges(t *testing.T) {
 	publisher, err := NewPublisher()
 	if err != nil {
@@ -237,8 +236,8 @@ func TestPublisherCloseAfterStateChanges(t *testing.T) {
 }
 
 func TestPublisherInitializationFailureClosesConnection(t *testing.T) {
-	// A separate bus with no Avahi exercises the constructor's error path
-	// without stopping the real daemon used by the other integration checks.
+	// A separate bus has no Avahi, so the constructor fails. The Avahi of the
+	// other tests continues to run.
 	daemon := exec.Command("dbus-daemon", "--session", "--nofork", "--print-address")
 	daemonStdout, err := daemon.StdoutPipe()
 	if err != nil {
@@ -304,7 +303,8 @@ func TestRejectedRecordReleasesGroup(t *testing.T) {
 	name := "rejected." + publisher.FQDN()
 
 	validTargetRData := publisher.targetRData
-	publisher.targetRData = []byte{0xff} // Force a real Avahi AddRecord rejection.
+	// Avahi refuses this RDATA.
+	publisher.targetRData = []byte{0xff}
 	for range 1030 {
 		if err = publisher.PublishCNAME(name, 600); err == nil {
 			t.Fatal("Avahi accepted invalid RDATA")
@@ -594,7 +594,7 @@ func sendMulticastQueries(t *testing.T, names ...string) {
 	}
 }
 
-//nolint:gocognit // Keep multicast retries, deadlines, and reply filtering together.
+//nolint:gocognit // Retries, deadlines and reply checks stay together.
 func assertMulticastCNAME(t *testing.T, name, target string) {
 	t.Helper()
 
@@ -627,8 +627,8 @@ func assertMulticastCNAME(t *testing.T, name, target string) {
 			t.Fatal(err)
 		}
 
-		// Use genuine mDNS replies: legacy unicast on shared port 5353 may be
-		// delivered to the CLI listener instead of Avahi on the same machine.
+		// Read only multicast replies. A unicast question to the shared port 5353
+		// can go to the tool, not to Avahi.
 		for {
 			size, _, readErr := conn.ReadFromUDP(buffer)
 			if readErr != nil {

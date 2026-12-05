@@ -17,9 +17,9 @@ const multicastRejoinInterval = 60 * time.Second
 var mdnsGroup = &net.UDPAddr{IP: net.IPv4(224, 0, 0, 251), Port: 5353}
 
 // listenMDNS opens a UDP socket for the IPv4 mDNS group. The socket shares
-// port 5353 with avahi-daemon. It joins the group on all interfaces and joins
-// again each minute until ctx ends. Thus it continues to receive queries
-// after network changes, for example a Wi-Fi reconnect.
+// port 5353 with avahi-daemon. It joins the group on all interfaces, and again
+// each minute until ctx ends, so that it receives queries after a network
+// change, for example a Wi-Fi reconnect.
 func listenMDNS(ctx context.Context) (*net.UDPConn, error) {
 	conn, err := net.ListenMulticastUDP("udp4", nil, mdnsGroup)
 	if errors.Is(err, syscall.EADDRINUSE) {
@@ -52,7 +52,7 @@ func listenMDNS(ctx context.Context) (*net.UDPConn, error) {
 func joinMulticastAllInterfaces(pc *ipv4.PacketConn) {
 	ifaces, err := net.Interfaces()
 	if err != nil {
-		slog.Warn("failed to list network interfaces", "error", err)
+		slog.Warn("cannot list network interfaces", "error", err)
 		return
 	}
 
@@ -69,7 +69,7 @@ func joinMulticastAllInterfaces(pc *ipv4.PacketConn) {
 		case errors.Is(err, syscall.EADDRINUSE):
 			// The socket is already in the group on this interface.
 		default:
-			slog.Debug("failed to join multicast group", "interface", iface.Name, "error", err)
+			slog.Debug("cannot join multicast group", "interface", iface.Name, "error", err)
 			continue
 		}
 		joined++

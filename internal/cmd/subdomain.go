@@ -45,7 +45,7 @@ func runSubdomain(ctx context.Context, c *cli.Command) error {
 	if err != nil {
 		return err
 	}
-	// Close the socket when the context ends. This stops the blocked read.
+	// A closed socket ends the blocked read.
 	context.AfterFunc(ctx, func() { _ = conn.Close() })
 
 	slog.Info("publishing CNAMEs for subdomains", "domain", fqdn, "target", publisher.FQDN(), "ttl", ttl)
