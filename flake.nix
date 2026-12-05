@@ -26,7 +26,7 @@
 
             src = ./.;
 
-            vendorHash = "sha256-4ZHzgYjwg8ye94hoEMmQibEzbGQb/lilq2PbYPCHyhY=";
+            vendorHash = "sha256-25mTJ8LJcvB/tA3kYM9TGufshBiAi2YnN/eRZRrGnSk=";
 
             ldflags = [
               "-s"
