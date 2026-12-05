@@ -43,7 +43,7 @@ func main() {
 }
 
 func newCommand() *cli.Command {
-	return &cli.Command{
+	root := &cli.Command{
 		Name:    appName,
 		Usage:   "Publish mDNS CNAME records for this host through Avahi",
 		Version: appVersion(),
@@ -66,6 +66,15 @@ More information: https://github.com/grishy/go-avahi-cname`,
 			cmd.Subdomain(),
 		},
 	}
+
+	// The cli library prints a usage error with the help. main prints it again.
+	// Thus return the error only. Each command needs this: it is not inherited.
+	for _, c := range append(root.Commands, root) {
+		c.OnUsageError = func(_ context.Context, _ *cli.Command, err error, _ bool) error {
+			return err
+		}
+	}
+	return root
 }
 
 func setupLogger(ctx context.Context, c *cli.Command) (context.Context, error) {

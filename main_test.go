@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"io"
 	"log/slog"
@@ -147,12 +148,15 @@ func TestCLICompatibility(t *testing.T) {
 	}
 }
 
-func TestCLIRejectsInvalidNumbers(t *testing.T) {
+// main prints the error one time, so the cli library must not print it.
+func TestCLIRejectsInvalidInput(t *testing.T) {
 	tests := [][]string{
 		{"cname", "--interval", "0", "first"},
 		{"cname", "--ttl", "0", "first"},
 		{"subdomain", "--ttl", "0"},
 		{"cname", "--ttl", "4294967296", "first"},
+		{"cname", "--unknown", "first"},
+		{"--unknown", "subdomain"},
 	}
 
 	for _, args := range tests {
@@ -160,9 +164,10 @@ func TestCLIRejectsInvalidNumbers(t *testing.T) {
 			t.Setenv("TTL", "")
 			t.Setenv("INTERVAL", "")
 
+			var output bytes.Buffer
 			app := newCommand()
-			app.Writer = io.Discard
-			app.ErrWriter = io.Discard
+			app.Writer = &output
+			app.ErrWriter = &output
 			for _, command := range app.Commands {
 				command.Action = func(context.Context, *cli.Command) error {
 					t.Error("command action was called")
@@ -172,6 +177,9 @@ func TestCLIRejectsInvalidNumbers(t *testing.T) {
 
 			if err := app.Run(t.Context(), append([]string{appName}, args...)); err == nil {
 				t.Error("want an error")
+			}
+			if output.Len() > 0 {
+				t.Errorf("cli printed:\n%s", output.String())
 			}
 		})
 	}
