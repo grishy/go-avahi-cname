@@ -51,10 +51,11 @@ func runCname(ctx context.Context, c *cli.Command) error {
 	cnames := fullNames(fqdn, c.Args().Slice())
 	ttl := c.Uint32("ttl")
 	interval := time.Duration(c.Uint32("interval")) * time.Second
+	ctx = publisher.Watch(ctx)
 	slog.Info("publishing CNAMEs", "cnames", cnames, "target", publisher.Fqdn(), "ttl", ttl, "interval", interval)
 
 	// The first call registers the records. Each next call updates them.
-	// An error stops the command.
+	// An error or an Avahi change stops the command.
 	ticker := time.NewTicker(interval)
 	defer ticker.Stop()
 	for {
@@ -65,7 +66,7 @@ func runCname(ctx context.Context, c *cli.Command) error {
 		select {
 		case <-ticker.C:
 		case <-ctx.Done():
-			return nil
+			return avahi.ChangeErr(ctx)
 		}
 	}
 }

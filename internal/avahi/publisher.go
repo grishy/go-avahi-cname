@@ -1,6 +1,7 @@
 package avahi
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -22,6 +23,10 @@ const (
 	maxDynamicNames     = 256
 )
 
+// ErrAvahiChanged tells that Avahi restarted or changed its host name. Then the
+// records are lost or point to the old name, and the publisher cannot repair them.
+var ErrAvahiChanged = errors.New("the Avahi daemon restarted or changed the host name")
+
 type cnameRegistration struct {
 	group            dbus.BusObject
 	lastUsedSequence uint64
@@ -30,6 +35,7 @@ type cnameRegistration struct {
 type Publisher struct {
 	busConn     *dbus.Conn
 	avahiServer dbus.BusObject
+	signals     chan *dbus.Signal
 
 	fqdn        string
 	targetRData []byte
@@ -54,11 +60,30 @@ func newPublisher(registrationLimit int) (*Publisher, error) {
 	slog.Debug("creating new publisher")
 
 	// Own the connection: closing it also releases every Avahi registration.
-	// No signal subscription is needed for these synchronous D-Bus calls.
 	busConn, err := dbus.ConnectSystemBus()
 	if err != nil {
 		return nil, fmt.Errorf("failed to connect to system bus: %w", err)
 	}
+
+	// Subscribe before the host name is read, so that no change is missed.
+	// Avahi also sends the EntryGroup signals of this connection to it.
+	err = errors.Join(
+		busConn.AddMatchSignal(
+			dbus.WithMatchInterface(serverInterface),
+			dbus.WithMatchMember("StateChanged"),
+		),
+		busConn.AddMatchSignal(
+			dbus.WithMatchSender("org.freedesktop.DBus"),
+			dbus.WithMatchMember("NameOwnerChanged"),
+			dbus.WithMatchArg(0, avahiService),
+		),
+	)
+	if err != nil {
+		_ = busConn.Close()
+		return nil, fmt.Errorf("failed to subscribe to Avahi signals: %w", err)
+	}
+	signals := make(chan *dbus.Signal, 16)
+	busConn.Signal(signals)
 
 	avahiServer := busConn.Object(avahiService, "/")
 	var avahiFQDN string
@@ -85,6 +110,7 @@ func newPublisher(registrationLimit int) (*Publisher, error) {
 	return &Publisher{
 		busConn:     busConn,
 		avahiServer: avahiServer,
+		signals:     signals,
 
 		fqdn:        fqdn,
 		targetRData: targetRData,
@@ -97,6 +123,54 @@ func newPublisher(registrationLimit int) (*Publisher, error) {
 // Fqdn returns the fully qualified domain name from Avahi.
 func (p *Publisher) Fqdn() string {
 	return p.fqdn
+}
+
+// Watch returns a copy of ctx. When Avahi restarts or changes its host name,
+// Watch cancels the copy with ErrAvahiChanged as the cause.
+func (p *Publisher) Watch(ctx context.Context) context.Context {
+	ctx, cancel := context.WithCancelCause(ctx)
+	go func() {
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case sig, ok := <-p.signals:
+				if !ok {
+					return // Close was called.
+				}
+				if avahiChanged(sig) {
+					slog.Debug("Avahi changed", "signal", sig.Name, "body", sig.Body)
+					cancel(ErrAvahiChanged)
+					return
+				}
+			}
+		}
+	}()
+	return ctx
+}
+
+// ChangeErr returns ErrAvahiChanged if Watch ended ctx. Else it returns nil.
+func ChangeErr(ctx context.Context) error {
+	if err := context.Cause(ctx); errors.Is(err, ErrAvahiChanged) {
+		return err
+	}
+	return nil
+}
+
+// avahiChanged tells if sig starts a change that makes the registrations invalid.
+// The signal that ends the change is ignored, so that a new process that starts
+// during the change does not stop again.
+func avahiChanged(sig *dbus.Signal) bool {
+	switch sig.Name {
+	case serverInterface + ".StateChanged":
+		// Avahi changes state only for a new host name or a name collision.
+		const serverRunning = int32(2)
+		return len(sig.Body) == 0 || sig.Body[0] != serverRunning
+	case "org.freedesktop.DBus.NameOwnerChanged":
+		// The body is name, old owner, new owner. No old owner: Avahi starts.
+		return len(sig.Body) < 2 || sig.Body[1] != ""
+	}
+	return false
 }
 
 // PublishCNAMES adds or updates CNAME records. Dynamic publishers evict the

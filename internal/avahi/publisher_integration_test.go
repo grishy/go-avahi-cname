@@ -5,6 +5,8 @@ package avahi
 import (
 	"bufio"
 	"bytes"
+	"context"
+	"errors"
 	"fmt"
 	"net"
 	"os"
@@ -368,6 +370,61 @@ func TestRejectedRecordReleasesGroup(t *testing.T) {
 
 	time.Sleep(time.Second)
 	assertCNAME(t, os.Getenv("AVAHI_TEST_ADDRESS"), name, publisher.Fqdn())
+}
+
+func TestWatchEndsOnHostNameChange(t *testing.T) {
+	publisher, err := NewPublisher()
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(publisher.Close)
+	ctx := publisher.Watch(t.Context())
+
+	// Avahi sends the signals of this entry group to the publisher. They must not end ctx.
+	if err = publisher.PublishCNAMES([]string{"watch." + publisher.Fqdn()}, 600); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case <-ctx.Done():
+		t.Fatalf("Watch ended without an Avahi change: %v", context.Cause(ctx))
+	case <-time.After(2 * time.Second):
+	}
+
+	var hostName string
+	if err = publisher.avahiServer.Call(serverInterface+".GetHostName", 0).Store(&hostName); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { setHostName(t, publisher.avahiServer, hostName) })
+	setHostName(t, publisher.avahiServer, "watch-renamed")
+
+	select {
+	case <-ctx.Done():
+	case <-time.After(5 * time.Second):
+		t.Fatal("Watch did not end after the host name change")
+	}
+	if err = ChangeErr(ctx); !errors.Is(err, ErrAvahiChanged) {
+		t.Fatalf("ChangeErr() = %v, want %v", err, ErrAvahiChanged)
+	}
+}
+
+// setHostName changes the Avahi host name and waits until Avahi runs again.
+func setHostName(t *testing.T, server dbus.BusObject, name string) {
+	t.Helper()
+	if err := server.Call(serverInterface+".SetHostName", 0, name).Err; err != nil {
+		t.Fatal(err)
+	}
+	const serverRunning = int32(2)
+	for range 50 {
+		var state int32
+		if err := server.Call(serverInterface+".GetState", 0).Store(&state); err != nil {
+			t.Fatal(err)
+		}
+		if state == serverRunning {
+			return
+		}
+		time.Sleep(100 * time.Millisecond)
+	}
+	t.Fatalf("Avahi does not run after the host name change to %q", name)
 }
 
 func TestPublisherCLI(t *testing.T) {
