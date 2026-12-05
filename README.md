@@ -77,8 +77,9 @@ microscopy), and many small personal projects.
    systemctl is-active avahi-daemon
    ```
 
-   Most desktop distributions and Raspberry Pi OS include Avahi. If you see
-   `inactive` or an error, install and start the `avahi-daemon` package.
+   Raspberry Pi OS and the desktop versions of Ubuntu and Debian include Avahi.
+   If you see `inactive` or an error, install and start the `avahi-daemon`
+   package.
 
 2. Start the tool with Docker:
 
@@ -196,10 +197,10 @@ The `docker run` command in [Quick start](#quick-start) has these options:
 - `--network host`: the tool must see the mDNS traffic of the host.
 - `-v /var/run/dbus/system_bus_socket:...`: the tool talks to the Avahi of the
   host through this D-Bus socket.
-- `--security-opt apparmor=unconfined`: on Ubuntu and Debian, the default
-  AppArmor profile of Docker blocks D-Bus
-  ([#28](https://github.com/grishy/go-avahi-cname/issues/28)). On hosts without
-  AppArmor, you can remove this option.
+- `--security-opt apparmor=unconfined`: on Ubuntu, the default AppArmor profile
+  of Docker blocks D-Bus
+  ([#28](https://github.com/grishy/go-avahi-cname/issues/28)). On Debian and on
+  hosts without AppArmor, this option has no effect, and you can remove it.
 - `--restart unless-stopped`: Docker starts the tool again after it exits.
 
 To use the `cname` mode, add the command and the names after the image name:
