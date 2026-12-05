@@ -30,7 +30,8 @@ tcpdump -U -i any -w /results/mdns.pcap udp port 5353 > /results/tcpdump.log 2>&
 capture_pid=$!
 sleep 1
 
-export AVAHI_TEST_ADDRESS="$(hostname -i):5353"
+AVAHI_TEST_ADDRESS="$(hostname -i):5353"
+export AVAHI_TEST_ADDRESS
 status=0
 /publisher.test -test.v -test.timeout=30s > /results/test.log 2>&1 || status=$?
 cat /results/test.log

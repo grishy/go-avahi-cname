@@ -57,33 +57,10 @@ networking or the host D-Bus socket. It copies the logs and the mDNS capture
 to `results-dir` (default: a new temporary directory) and prints the path. It
 removes the container and the network, and exits with the test status.
 
-## Code Style
-
-This project uses [golangci-lint](https://golangci-lint.run/) with the config
-in `.golangci.yml`. It also checks the format with `gofumpt`, `goimports` and
-`golines`.
-
-A few principles:
-
-- Meaningful variable names — no abbreviations unless standard
-- Comments explain "why," not "what"
-- Keep functions focused and reasonably sized
-
 ## Submitting Changes
 
-1. Fork the repository
-2. Create a feature branch: `git checkout -b feature/your-feature`
-3. Make changes, run the checks above
-4. Push to your fork and open a Pull Request
-
-## Reporting Issues
-
-Please include:
-
-- OS and version
-- Avahi daemon version (`avahi-daemon --version`)
-- Output with `--debug` flag
-- Steps to reproduce
+Open a pull request. All checks above must pass. To report a problem, use the
+[bug report template](https://github.com/grishy/go-avahi-cname/issues/new/choose).
 
 ## Release Process (Maintainers)
 

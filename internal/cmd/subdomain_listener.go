@@ -65,15 +65,17 @@ func joinMulticastAllInterfaces(pc *ipv4.PacketConn) {
 			continue
 		}
 
-		// EADDRINUSE tells that the socket is already in the group on this interface.
 		err = pc.JoinGroup(&iface, mdnsGroup)
-		if err != nil && !errors.Is(err, syscall.EADDRINUSE) {
+		switch {
+		case err == nil:
+			slog.Debug("joined multicast group", "interface", iface.Name)
+		case errors.Is(err, syscall.EADDRINUSE):
+			// The socket is already in the group on this interface.
+		default:
 			slog.Debug("failed to join multicast group", "interface", iface.Name, "error", err)
 			continue
 		}
-
 		joined++
-		slog.Debug("joined multicast group", "interface", iface.Name)
 	}
 
 	if joined == 0 {

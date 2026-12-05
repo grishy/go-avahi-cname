@@ -58,7 +58,6 @@ More information: https://github.com/grishy/go-avahi-cname`,
 				Aliases: []string{"d"},
 				Usage:   "enable debug logging",
 				Sources: cli.EnvVars("DEBUG"),
-				Value:   false,
 			},
 		},
 		Before: setupLogger,
@@ -69,7 +68,7 @@ More information: https://github.com/grishy/go-avahi-cname`,
 	}
 }
 
-// setupLogger configures the global structured logger with appropriate settings.
+// setupLogger sets the default logger. It writes to stderr, without colors when stderr is not a terminal.
 func setupLogger(ctx context.Context, c *cli.Command) (context.Context, error) {
 	w := os.Stderr
 	level := slog.LevelInfo
