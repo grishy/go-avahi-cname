@@ -15,7 +15,6 @@ import (
 // maxMDNSMessageSize is from RFC 6762, section 17.
 const maxMDNSMessageSize = 9000
 
-// Subdomain returns the command that publishes a CNAME record for each queried subdomain.
 func Subdomain() *cli.Command {
 	return &cli.Command{
 		Name:  "subdomain",
@@ -79,7 +78,6 @@ func runSubdomain(ctx context.Context, c *cli.Command) error {
 	}
 }
 
-// matchingQuestionNames returns the questions for subdomains of fqdn.
 func matchingQuestionNames(fqdn string, questions []dns.Question) []string {
 	suffix := strings.ToLower("." + dns.Fqdn(fqdn))
 	names := make([]string, 0, len(questions))

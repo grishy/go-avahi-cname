@@ -68,7 +68,6 @@ More information: https://github.com/grishy/go-avahi-cname`,
 	}
 }
 
-// setupLogger sets the default logger. It writes to stderr, without colors when stderr is not a terminal.
 func setupLogger(ctx context.Context, c *cli.Command) (context.Context, error) {
 	w := os.Stderr
 	level := slog.LevelInfo
@@ -87,13 +86,11 @@ func setupLogger(ctx context.Context, c *cli.Command) (context.Context, error) {
 	return ctx, nil
 }
 
-// isTerminal reports whether f is a character device, such as a terminal.
 func isTerminal(f *os.File) bool {
 	info, err := f.Stat()
 	return err == nil && info.Mode()&os.ModeCharDevice != 0
 }
 
-// appVersion returns the version from the linker flag or from the Go build information.
 func appVersion() string {
 	if version != "" {
 		return version

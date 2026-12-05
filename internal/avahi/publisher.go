@@ -120,7 +120,6 @@ func newPublisher(registrationLimit int) (*Publisher, error) {
 	}, nil
 }
 
-// Fqdn returns the fully qualified domain name from Avahi.
 func (p *Publisher) Fqdn() string {
 	return p.fqdn
 }
@@ -278,7 +277,6 @@ func (p *Publisher) evictLeastRecentlyUsed() error {
 	return nil
 }
 
-// Close associated resources.
 func (p *Publisher) Close() {
 	slog.Debug("closing publisher")
 

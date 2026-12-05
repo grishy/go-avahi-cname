@@ -12,7 +12,6 @@ import (
 	"github.com/grishy/go-avahi-cname/v3/internal/avahi"
 )
 
-// Cname returns the command that publishes CNAME records for the given names.
 func Cname() *cli.Command {
 	return &cli.Command{
 		Name:      "cname",
@@ -71,7 +70,6 @@ func runCname(ctx context.Context, c *cli.Command) error {
 	}
 }
 
-// fullNames adds the domain to each name that is not fully qualified.
 func fullNames(domain string, names []string) []string {
 	result := make([]string, len(names))
 	for i, name := range names {
