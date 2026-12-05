@@ -1,6 +1,7 @@
 package cmd
 
 import (
+	"cmp"
 	"context"
 	"fmt"
 	"log/slog"
@@ -34,10 +35,7 @@ func runSubdomain(ctx context.Context, c *cli.Command) error {
 	}
 	defer publisher.Close()
 
-	fqdn := c.String("fqdn")
-	if fqdn == "" {
-		fqdn = publisher.FQDN()
-	}
+	fqdn := cmp.Or(c.String("fqdn"), publisher.FQDN())
 	ttl := c.Uint32("ttl")
 
 	ctx, cancel := context.WithCancel(publisher.Watch(ctx))

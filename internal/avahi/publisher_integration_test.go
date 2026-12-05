@@ -399,13 +399,13 @@ func TestWatchIgnoresSignalsFromOtherClients(t *testing.T) {
 // sendSignal sends a signal to one bus client only.
 func sendSignal(t *testing.T, conn *dbus.Conn, destination string, path dbus.ObjectPath, name string, body ...any) {
 	t.Helper()
-	dot := strings.LastIndex(name, ".")
+	iface, member, _ := strings.CutLast(name, ".")
 	msg := &dbus.Message{
 		Type: dbus.TypeSignal,
 		Headers: map[dbus.HeaderField]dbus.Variant{
 			dbus.FieldPath:        dbus.MakeVariant(path),
-			dbus.FieldInterface:   dbus.MakeVariant(name[:dot]),
-			dbus.FieldMember:      dbus.MakeVariant(name[dot+1:]),
+			dbus.FieldInterface:   dbus.MakeVariant(iface),
+			dbus.FieldMember:      dbus.MakeVariant(member),
 			dbus.FieldDestination: dbus.MakeVariant(destination),
 			dbus.FieldSignature:   dbus.MakeVariant(dbus.SignatureOf(body...)),
 		},

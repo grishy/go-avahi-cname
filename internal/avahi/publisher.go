@@ -11,6 +11,7 @@ import (
 )
 
 const (
+	busService          = "org.freedesktop.DBus"
 	avahiService        = "org.freedesktop.Avahi"
 	serverInterface     = avahiService + ".Server"
 	entryGroupInterface = avahiService + ".EntryGroup"
@@ -52,12 +53,17 @@ func NewDynamicPublisher() (*Publisher, error) {
 	return newPublisher(maxDynamicNames)
 }
 
-func newPublisher(registrationLimit int) (*Publisher, error) {
+func newPublisher(registrationLimit int) (_ *Publisher, err error) {
 	// Own the connection: closing it also releases every Avahi registration.
 	busConn, err := dbus.ConnectSystemBus()
 	if err != nil {
 		return nil, fmt.Errorf("connect to system bus: %w", err)
 	}
+	defer func() {
+		if err != nil {
+			_ = busConn.Close()
+		}
+	}()
 
 	// Subscribe before the host name is read, so that no change is missed.
 	// Avahi also sends the EntryGroup signals of this connection to it.
@@ -68,13 +74,12 @@ func newPublisher(registrationLimit int) (*Publisher, error) {
 			dbus.WithMatchMember("StateChanged"),
 		),
 		busConn.AddMatchSignal(
-			dbus.WithMatchSender("org.freedesktop.DBus"),
+			dbus.WithMatchSender(busService),
 			dbus.WithMatchMember("NameOwnerChanged"),
 			dbus.WithMatchArg(0, avahiService),
 		),
 	)
 	if err != nil {
-		_ = busConn.Close()
 		return nil, fmt.Errorf("subscribe to Avahi signals: %w", err)
 	}
 	signals := make(chan *dbus.Signal, 16)
@@ -84,16 +89,14 @@ func newPublisher(registrationLimit int) (*Publisher, error) {
 	var avahiFQDN string
 	err = avahiServer.Call(serverInterface+".GetHostNameFqdn", 0).Store(&avahiFQDN)
 	if err != nil {
-		_ = busConn.Close()
 		return nil, fmt.Errorf("get FQDN from Avahi: %w", err)
 	}
 
 	// Any bus client can send a signal with the Avahi interface. The bus sets
 	// the sender, so the sender tells the real signals from the others.
 	var avahiOwner string
-	err = busConn.BusObject().Call("org.freedesktop.DBus.GetNameOwner", 0, avahiService).Store(&avahiOwner)
+	err = busConn.BusObject().Call(busService+".GetNameOwner", 0, avahiService).Store(&avahiOwner)
 	if err != nil {
-		_ = busConn.Close()
 		return nil, fmt.Errorf("get the bus name of Avahi: %w", err)
 	}
 
@@ -104,7 +107,6 @@ func newPublisher(registrationLimit int) (*Publisher, error) {
 	targetRData := make([]byte, len(fqdn)+1)
 	n, err := dns.PackDomainName(fqdn, targetRData, 0, nil, false)
 	if err != nil {
-		_ = busConn.Close()
 		return nil, fmt.Errorf("pack FQDN into RDATA: %w", err)
 	}
 	targetRData = targetRData[:n]
@@ -169,9 +171,9 @@ func avahiChanged(sig *dbus.Signal, avahiOwner string) bool {
 		// Avahi changes state only for a new host name or a name collision.
 		const serverRunning = int32(2)
 		return sig.Sender == avahiOwner && (len(sig.Body) == 0 || sig.Body[0] != serverRunning)
-	case "org.freedesktop.DBus.NameOwnerChanged":
+	case busService + ".NameOwnerChanged":
 		// The body is name, old owner, new owner. No old owner: Avahi starts.
-		return sig.Sender == "org.freedesktop.DBus" && (len(sig.Body) < 2 || sig.Body[1] != "")
+		return sig.Sender == busService && (len(sig.Body) < 2 || sig.Body[1] != "")
 	}
 	return false
 }
@@ -244,8 +246,8 @@ func (p *Publisher) PublishCNAME(cname string, ttl uint32) error {
 
 // IsInvalidName tells if Avahi refused a name because it is not valid.
 func IsInvalidName(err error) bool {
-	var dbusErr dbus.Error
-	return errors.As(err, &dbusErr) && dbusErr.Name == "org.freedesktop.Avahi.InvalidDomainNameError"
+	dbusErr, ok := errors.AsType[dbus.Error](err)
+	return ok && dbusErr.Name == avahiService+".InvalidDomainNameError"
 }
 
 func (p *Publisher) evictLeastRecentlyUsed() error {

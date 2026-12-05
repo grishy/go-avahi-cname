@@ -1,6 +1,7 @@
 package cmd
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"log/slog"
@@ -43,11 +44,7 @@ func runCname(ctx context.Context, c *cli.Command) error {
 	}
 	defer publisher.Close()
 
-	fqdn := c.String("fqdn")
-	if fqdn == "" {
-		fqdn = publisher.FQDN()
-	}
-	cnames := fullNames(fqdn, c.Args().Slice())
+	cnames := fullNames(cmp.Or(c.String("fqdn"), publisher.FQDN()), c.Args().Slice())
 	ttl := c.Uint32("ttl")
 	interval := time.Duration(c.Uint32("interval")) * time.Second
 	ctx = publisher.Watch(ctx)
