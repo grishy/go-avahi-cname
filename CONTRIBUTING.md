@@ -102,8 +102,16 @@ binaries and the image.
    binaries, creates the GitHub release, and pushes the multi-platform image to
    GHCR. It does not tag a prerelease as `latest`.
 
-To build the archives and images locally without a push, run
-`goreleaser release --snapshot --clean`.
+To check the archives and the images locally without a push, run:
+
+```bash
+goreleaser release --snapshot --clean
+docker run --rm ghcr.io/grishy/go-avahi-cname:latest-arm64 --version
+```
+
+A snapshot makes one image for each platform, with the platform in the tag
+(`latest-amd64`, `latest-arm64`, `latest-armv7`). Use the tag for your machine.
+The `build` job in `.github/workflows/commit.yml` does the same check.
 
 ## License
 

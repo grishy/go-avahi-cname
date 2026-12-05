@@ -2,6 +2,9 @@
 # https://github.com/goreleaser/goreleaser/pull/4391
 version: 2
 
+# Without this, GoReleaser can take the name "v3" from the go.mod module path.
+project_name: go-avahi-cname
+
 report_sizes: true
 
 builds:
@@ -39,13 +42,21 @@ dockers_v2:
       - linux/arm/v6
       - linux/arm/v7
       - linux/arm64
+    # The release workflow used docker/metadata-action. These are its labels.
     labels:
       org.opencontainers.image.title: "{{ .ProjectName }}"
+      org.opencontainers.image.description: Lightweight mDNS publisher of subdomains for your machine
+      org.opencontainers.image.url: https://github.com/grishy/go-avahi-cname
       org.opencontainers.image.source: https://github.com/grishy/go-avahi-cname
       org.opencontainers.image.version: "{{ .Version }}"
       org.opencontainers.image.revision: "{{ .FullCommit }}"
       org.opencontainers.image.created: "{{ .Date }}"
       org.opencontainers.image.licenses: MIT
+    # GoReleaser adds the SBOM (sbom: true is the default) only to the pushed
+    # image. Do the same for provenance: snapshot builds use --load, and the
+    # classic Docker image store does not keep attestations.
+    flags:
+      - "{{ if not .IsSnapshot }}--provenance=true{{ end }}"
 
 archives:
   # https://goreleaser.com/customization/archive/
