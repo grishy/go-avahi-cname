@@ -14,21 +14,10 @@
 
 **Give your Linux machine more names on the local network.**
 
-Open `http://git.myhost.local`, `http://photos.myhost.local` or any other name
-from your laptop. You do not need a DNS server or router settings.
-
-## Why
-
-Many Linux machines already have a name on the local network, for example
-`myhost.local`. The Avahi daemon publishes this name with multicast DNS (mDNS),
-and other devices find the machine by this name.
-
-But one machine often runs many services: Git, a photo gallery, a dashboard.
-A reverse proxy such as Caddy, Traefik or nginx can send each request to the
-correct service, but it needs a different name for each service.
-
-go-avahi-cname gives the machine these names. Each name is an alias (a CNAME
-record) of the machine name:
+Your machine is `myhost.local`. With go-avahi-cname, `git.myhost.local`,
+`photos.myhost.local` and any other subdomain go to it too. You do not need a
+DNS server or router settings, only Avahi, which your machine probably has
+already.
 
 ```text
 git.myhost.local    ─┐
@@ -36,77 +25,35 @@ photos.myhost.local ─┼──► myhost.local ──► 192.168.1.10
 any.myhost.local    ─┘
 ```
 
-## Features
-
-- **Every subdomain works at once.** The tool answers for each name that ends
-  with your host name. You do not keep a list of names.
-- **Or only the names that you give.** These names can also be outside your
-  host name, for example `photos.local`.
-- **Uses the Avahi that you already have.** The tool gives the names to Avahi.
-  It does not replace Avahi, and it does not run a DNS server.
-- **Small.** One static binary of approximately 8 MB. It needs only Avahi. The
-  container image contains only this binary.
-- **No root.** The binary and the container run as a normal user.
-- **Correct after changes.** When Avahi restarts or changes the host name, the
-  tool exits. Docker or systemd starts it again, and it continues with the
-  correct name.
-- **Linux on x86 and ARM.** There are binaries and images for 386, amd64, armv6,
-  armv7 and arm64: from a Raspberry Pi Zero to a server. FreeBSD has binaries
-  for amd64 and arm64.
-- **Install it as you prefer:** Docker, a binary with systemd, FreeBSD rc.d, a
-  Nix flake with a NixOS module, or `go install`.
-
-These projects use go-avahi-cname in production:
-[PlanktoScope](https://github.com/PlanktoScope/PlanktoScope) (scientific imaging
-platform), [openUC2](https://github.com/openUC2/rpi-imswitch-os) (open-source
-microscopy), and many small personal projects.
-
-## Which devices find the names
-
-| Device  | Result                                                                   |
-| ------- | ------------------------------------------------------------------------ |
-| macOS   | Finds all names. No setup.                                               |
-| Linux   | Finds `photos.local` with no setup. For `git.myhost.local`, change two client files: [Linux clients](#linux-clients-names-with-three-parts). |
-| Windows | Does not find the names: [Windows clients](#windows-clients).            |
-| Phones  | Not tested yet. Please tell us in an issue.                              |
-
 ## Quick start
 
-1. Make sure that Avahi runs on the Linux machine:
+```bash
+docker run -d --name go-avahi-cname --restart unless-stopped --network host \
+  --security-opt apparmor=unconfined \
+  -v /var/run/dbus/system_bus_socket:/var/run/dbus/system_bus_socket \
+  ghcr.io/grishy/go-avahi-cname:latest
+```
 
-   ```bash
-   systemctl is-active avahi-daemon
-   ```
+Then, on a Mac in the same network, try any name. `myhost` is the output of
+`hostname` on the machine.
 
-   Raspberry Pi OS and the desktop versions of Ubuntu and Debian include Avahi.
-   If you see `inactive` or an error, install and start the `avahi-daemon`
-   package.
+```bash
+ping hello.myhost.local
+```
 
-2. Start the tool with Docker:
+Avahi must run on the machine: `systemctl is-active avahi-daemon` shows
+`active`. Raspberry Pi OS and the desktop versions of Ubuntu and Debian include
+it.
 
-   ```bash
-   docker run -d --name go-avahi-cname --restart unless-stopped --network host \
-     --security-opt apparmor=unconfined \
-     -v /var/run/dbus/system_bus_socket:/var/run/dbus/system_bus_socket \
-     ghcr.io/grishy/go-avahi-cname:latest
-   ```
+## Why
 
-   `docker logs go-avahi-cname` shows a line such as
-   `INF publishing CNAMEs for subdomains domain=myhost.local.`
+A small home server often runs many services: Git, a photo gallery, a
+dashboard. A reverse proxy such as Caddy, Traefik or nginx can send each name to
+its service, but first each service needs a name. go-avahi-cname gives these
+names. Each name is an alias (a CNAME record) of the machine, and Avahi tells
+the network about it with multicast DNS (mDNS).
 
-3. Find the host name of the machine with the `hostname` command. In the
-   examples, it is `myhost`. On a Mac in the same network, try any name:
-
-   ```bash
-   ping hello.myhost.local
-   ```
-
-### Next step: one name for each service
-
-All names go to the same machine, so they open the same page until you add a
-reverse proxy. For example, this
-[Caddy](https://caddyserver.com/docs/caddyfile) configuration sends each name to
-a different service:
+With [Caddy](https://caddyserver.com/docs/caddyfile), for example:
 
 ```caddy
 http://git.myhost.local {
@@ -118,20 +65,37 @@ http://photos.myhost.local {
 }
 ```
 
+- ✅ **Every subdomain works.** You do not keep a list of names.
+- ✅ **Or only your names**, also outside your host name, as `photos.local`.
+- ✅ **Small.** One static binary of about 8 MB. No root, no DNS server.
+- ✅ **x86 and ARM**, from a Raspberry Pi Zero to a server. Linux and FreeBSD.
+- ✅ **Docker, systemd, FreeBSD rc.d, NixOS** or `go install`.
+
+## Used by
+
+- [openUC2](https://github.com/openUC2/os-rpi): open-source microscopes on
+  Raspberry Pi.
+- [nixpkgs](https://github.com/NixOS/nixpkgs/blob/master/pkgs/by-name/go/go-avahi-cname/package.nix):
+  the package `go-avahi-cname`.
+- Many home labs: Ansible roles, NixOS configurations and Raspberry Pi setups
+  ([search on GitHub](https://github.com/search?q=go-avahi-cname&type=code)).
+
+Do you use it too? Tell me in an issue, and I will add your project.
+
+## Which devices find the names
+
+| Device  | Result                                                                    |
+| ------- | ------------------------------------------------------------------------- |
+| macOS   | Finds all names. No setup.                                                |
+| Linux   | Finds `photos.local` with no setup. For `git.myhost.local`, see [below](#linux-finds-photoslocal-but-not-gitmyhostlocal). |
+| Windows | Does not find the names. See [below](#windows-does-not-find-the-names).   |
+| Phones  | Not tested yet. Please tell me in an issue.                               |
+
 ## Two modes
 
-|                                            | `subdomain` (default)        | `cname`                       |
-| ------------------------------------------ | ---------------------------- | ----------------------------- |
-| Names                                      | all names `*.myhost.local`   | only the names that you give  |
-| Names outside your host, as `photos.local` | no                           | yes                           |
-| Configuration                              | none                         | a list of names               |
+### `subdomain`: all subdomains (default)
 
-Most people need `subdomain`. It is the default command of the Docker image.
-
-The tool gives the names to the Avahi daemon over D-Bus. Avahi sends the
-answers on the network.
-
-### `subdomain`: answer for all subdomains
+I think you want this one. It is the default command of the Docker image.
 
 ![Architecture of the subdomain mode](./docs/arch_subdomain.excalidraw.svg)
 
@@ -139,21 +103,15 @@ answers on the network.
 go-avahi-cname subdomain
 ```
 
-1. A device asks the network: "Which address has `git.myhost.local`?"
-2. Avahi and go-avahi-cname both receive the question on UDP port 5353.
-3. The name ends with `myhost.local`, so go-avahi-cname gives Avahi the alias
-   `git.myhost.local` → `myhost.local`.
-4. Avahi now answers the questions for this name.
+The tool listens to mDNS questions together with Avahi. When a device asks for
+a name that ends with your host name, for example `git.myhost.local`, the tool
+gives Avahi the alias, and Avahi answers. The first question for a new name can
+stay without an answer; the device asks again after a short time.
 
-The first question for a new name can stay without an answer, because the
-alias is not ready yet. Devices ask again after a short time, and then they
-get the answer.
+The tool keeps the 256 names that devices asked for most recently. A new name
+replaces the oldest one, and the old name comes back when a device asks again.
 
-The tool keeps the 256 names that devices asked for most recently. When a new
-name comes, it replaces the oldest one. If a device asks for the old name
-again, the tool adds it again.
-
-### `cname`: publish the names that you give
+### `cname`: only the names that you give
 
 ![Architecture of the cname mode](./docs/arch_cname.excalidraw.svg)
 
@@ -164,48 +122,46 @@ go-avahi-cname cname git photos.local.
 - `git` becomes `git.myhost.local`. The tool adds your host name to each name
   that does not end with a dot.
 - `photos.local.` ends with a dot, so the tool uses it as it is. Without the
-  dot, it becomes `photos.local.myhost.local`.
+  dot, it would become `photos.local.myhost.local`.
 
 The names stay until the tool stops.
 
 ## Options
 
-| Option          | Environment | Default              | Command   | Meaning                                                   |
-| --------------- | ----------- | -------------------- | --------- | --------------------------------------------------------- |
-| `--ttl`         | `TTL`       | `600`                | both      | Seconds that clients can keep a record in their cache     |
-| `--fqdn`        | `FQDN`      | host name from Avahi | both      | Domain for the names, for example `lab.local`. The names still point to the host |
-| `--debug`, `-d` | `DEBUG`     | `false`              | both      | Show each step in the log                                 |
+| Option          | Environment | Default              | Meaning                                                    |
+| --------------- | ----------- | -------------------- | ---------------------------------------------------------- |
+| `--ttl`         | `TTL`       | `600`                | Seconds that clients can keep a record in their cache      |
+| `--fqdn`        | `FQDN`      | host name from Avahi | Domain for the names, for example `lab.local`. The names still point to the host |
+| `--debug`, `-d` | `DEBUG`     | `false`              | Show each step in the log                                  |
 
-The environment variables are useful in Docker. Run
-`go-avahi-cname <command> --help` for all details.
+Run `go-avahi-cname <command> --help` for all details.
 
 ## Installation
 
-The tool exits when it cannot continue correctly, for example when Avahi
-restarts. Thus, always run it with a supervisor that starts it again: the
-Docker restart policy, systemd or NixOS. All examples below do this.
+The tool stops when it cannot continue correctly, for example when Avahi
+restarts or changes the host name. Then Docker, systemd or NixOS starts it
+again, and it continues with the correct name. All examples below do this.
 
 ### Docker
 
-The images are in
-[Packages](https://github.com/grishy/go-avahi-cname/pkgs/container/go-avahi-cname).
-Use a version tag instead of `latest` if you want to control updates.
-
-The `docker run` command in [Quick start](#quick-start) has these options:
+The [Quick start](#quick-start) command has these options:
 
 - `--network host`: the tool must see the mDNS traffic of the host.
-- `-v /var/run/dbus/system_bus_socket:...`: the tool talks to the Avahi of the
-  host through this D-Bus socket.
+- `-v /var/run/dbus/system_bus_socket:...`: the tool talks to Avahi on the host
+  through D-Bus.
 - `--security-opt apparmor=unconfined`: on Ubuntu, the default AppArmor profile
   of Docker blocks D-Bus
-  ([#28](https://github.com/grishy/go-avahi-cname/issues/28)). On Debian and on
-  hosts without AppArmor, this option has no effect, and you can remove it.
-- `--restart unless-stopped`: Docker starts the tool again after it exits.
+  ([#28](https://github.com/grishy/go-avahi-cname/issues/28)). On other hosts,
+  you can remove it.
+- `--restart unless-stopped`: Docker starts the tool again after it stops.
 
-To use the `cname` mode, add the command and the names after the image name:
-`ghcr.io/grishy/go-avahi-cname:latest cname git photos`.
+For the `cname` mode, add the command and the names after the image name:
+`ghcr.io/grishy/go-avahi-cname:latest cname git photos`. Use a
+[version tag](https://github.com/grishy/go-avahi-cname/pkgs/container/go-avahi-cname)
+instead of `latest` if you want to control updates.
 
-Docker Compose:
+<details>
+<summary>Docker Compose</summary>
 
 ```yaml
 services:
@@ -219,7 +175,10 @@ services:
       - "/var/run/dbus/system_bus_socket:/var/run/dbus/system_bus_socket"
 ```
 
-Ansible:
+</details>
+
+<details>
+<summary>Ansible</summary>
 
 ```yaml
 - name: go-avahi-cname | Start container
@@ -234,7 +193,12 @@ Ansible:
       - "/var/run/dbus/system_bus_socket:/var/run/dbus/system_bus_socket"
 ```
 
+</details>
+
 ### Binary with systemd
+
+<details>
+<summary>Steps</summary>
 
 Download the binary for your machine from
 [Releases](https://github.com/grishy/go-avahi-cname/releases) to
@@ -270,7 +234,12 @@ sudo systemctl enable --now go-avahi-cname
 `Requires=` restarts the tool when Avahi restarts. Do not use `DynamicUser=yes`:
 the D-Bus daemon of Debian and Ubuntu rejects such users.
 
+</details>
+
 ### FreeBSD
+
+<details>
+<summary>Steps</summary>
 
 Run these commands as root. Install and start Avahi:
 
@@ -314,7 +283,7 @@ sysrc go_avahi_cname_enable=YES
 service go_avahi_cname start
 ```
 
-`daemon -r` starts the tool again after it exits. The tool runs as the user
+`daemon -r` starts the tool again after it stops. The tool runs as the user
 `avahi`, because FreeBSD lets only the same user or root share port 5353 with
 Avahi. The log is in `/var/log/messages`. For the `cname` mode, set the
 command and the names, and restart the service:
@@ -324,6 +293,8 @@ sysrc go_avahi_cname_args="cname git photos"
 service go_avahi_cname restart
 ```
 
+</details>
+
 ### Nix and NixOS
 
 Try it without installation:
@@ -332,7 +303,10 @@ Try it without installation:
 nix run github:grishy/go-avahi-cname -- --help
 ```
 
-On NixOS, add the flake to your system flake and enable the service:
+<details>
+<summary>NixOS module</summary>
+
+Add the flake to your system flake and enable the service:
 
 ```nix
 {
@@ -359,6 +333,8 @@ NixOS does not allow this by default. The flake also has the package
 (`packages.<system>.default`) and an overlay (`overlays.default`). nixpkgs has
 the package `go-avahi-cname` too, but its version can be older.
 
+</details>
+
 ### Go
 
 ```bash
@@ -367,31 +343,30 @@ go install github.com/grishy/go-avahi-cname/v3@latest
 
 ## Troubleshooting
 
-Run the tool with `--debug` to see each step:
+First, look at the log: `docker logs go-avahi-cname`, or
+`journalctl -u go-avahi-cname`. Add `--debug` before the command to see each
+step: `go-avahi-cname --debug subdomain`.
 
-```bash
-go-avahi-cname --debug subdomain
-```
+### No device finds the names
 
-### Avahi settings on the server
+- **The log says `listen on UDP port 5353: ... address already in use`.** Avahi
+  does not share the port. In `/etc/avahi/avahi-daemon.conf`, set
+  `disallow-other-stacks=no`
+  ([#41](https://github.com/grishy/go-avahi-cname/issues/41)).
+- **The log says `Not permitted`.** In the same file, set
+  `disable-user-service-publishing=no`.
+- **The client asks only over IPv6.** The `subdomain` mode sees only IPv4
+  questions. Users report that `use-ipv6=no` in the same file helps
+  ([#18](https://github.com/grishy/go-avahi-cname/issues/18)).
 
-These settings are in `/etc/avahi/avahi-daemon.conf`:
+Restart Avahi after a change: `sudo systemctl restart avahi-daemon`.
 
-- **`disallow-other-stacks=yes`** blocks the `subdomain` mode
-  ([#41](https://github.com/grishy/go-avahi-cname/issues/41)). The tool cannot
-  listen on port 5353 and stops with an error. Set it to `no` (the default).
-- **`disable-user-service-publishing=yes`** makes Avahi refuse the records
-  with the error "Not permitted". Set it to `no` (the default).
+### Linux finds `photos.local`, but not `git.myhost.local`
 
-### Linux clients: names with three parts
-
-The default nss-mdns settings on Linux do not find names with more than two
-parts, such as `git.myhost.local`
-([#24](https://github.com/grishy/go-avahi-cname/issues/24)). The module
-`mdns4_minimal` rejects them
-([nss-mdns](https://github.com/avahi/nss-mdns#etcmdnsallow)).
-
-On the client, do these two steps:
+The default nss-mdns settings do not find names with more than two parts
+([#24](https://github.com/grishy/go-avahi-cname/issues/24),
+[nss-mdns](https://github.com/avahi/nss-mdns#etcmdnsallow)). On the client, do
+these two steps:
 
 1. In `/etc/nsswitch.conf`, change the `hosts:` line to:
 
@@ -406,37 +381,13 @@ On the client, do these two steps:
    .local
    ```
 
-### Windows clients
+### Windows does not find the names
 
-Windows 11 does not find the names
+This is a limit of Windows 11
 ([#30](https://github.com/grishy/go-avahi-cname/issues/30)). Its mDNS client
-does not use an alias (CNAME record) in the answer, and it does not ask for
-names with more than two parts. On Windows, use the host name, or add the names
-to the DNS server of your network.
-
-### IPv6
-
-The `subdomain` mode receives only IPv4 mDNS questions. If a client asks only
-over IPv6, the tool does not see the question. Users report that this setting
-in `/etc/avahi/avahi-daemon.conf` on the server helps
-([#18](https://github.com/grishy/go-avahi-cname/issues/18)): `use-ipv6=no`.
-
-## Upgrade from v2
-
-- The Go module path is now `github.com/grishy/go-avahi-cname/v3`. `go install`
-  with `@latest` now installs the latest version.
-- The tool stops on errors that it cannot repair, and when Avahi restarts or
-  changes the host name, or when the D-Bus connection closes. Before, it tried
-  again or continued with old data.
-  Use a restart policy (see [Installation](#installation)).
-- Logs and errors go to stderr, not stdout.
-- `--version` prints one line.
-- The container runs as the user `nobody` (65534), not as root.
-- `--ttl 0` is an error.
-- `--interval` and `INTERVAL` have no effect. The tool publishes the names one
-  time and sees at once when Avahi loses them.
-- Release binaries are for Linux and FreeBSD. There are no macOS binaries: they
-  did not work, because macOS has no Avahi.
+does not use an alias (CNAME record), and it does not ask for names with more
+than two parts. On Windows, use the host name, or add the names to the DNS
+server of your network.
 
 ## Contributing
 
@@ -447,3 +398,16 @@ See [CONTRIBUTING.md](./CONTRIBUTING.md) for the checks and the release steps.
 - [PythonPublishAlias](https://web.archive.org/web/20151016190620/http://www.avahi.org/wiki/Examples/PythonPublishAlias)
 - [mdns-publisher](https://pypi.org/project/mdns-publisher/)
 - [nfam/mdns-subdomain](https://github.com/nfam/mdns-subdomain)
+
+## Logo
+
+A mix of the Go Gopher and the Avahi logo.
+
+## License
+
+© 2026 [Sergei G.](https://github.com/grishy)  
+This project is [MIT](./LICENSE) licensed.
+
+<p align="center">
+  <sub>Built with ❤️ for data ownership, local-first, and open-source</sub>
+</p>
