@@ -87,22 +87,23 @@ Please include:
 
 ## Release Process (Maintainers)
 
-1. Update version references in the project.
+The git tag is the only place for the version. GoReleaser puts it into the
+binaries and the image.
 
-2. Commit and push the changes. Wait for all CI jobs, including the Avahi
-   integration tests, to pass for that commit.
-
-3. Create and push a tag on the checked commit:
+1. Push the commit. Make sure that all CI jobs pass for it.
+2. Create and push a tag on that commit:
 
    ```bash
-   git tag -a v2.7.0 -m "Release v2.7.0"
-   git push origin v2.7.0
+   git tag -a vX.Y.Z -m "Release vX.Y.Z"
+   git push origin vX.Y.Z
    ```
 
-4. GitHub Actions will:
-   - Build binaries for all platforms
-   - Create a GitHub release
-   - Push Docker images to GHCR
+3. The `release` workflow runs GoReleaser. GoReleaser builds the Linux
+   binaries, creates the GitHub release, and pushes the multi-platform image to
+   GHCR. It does not tag a prerelease as `latest`.
+
+To build the archives and images locally without a push, run
+`goreleaser release --snapshot --clean`.
 
 ## License
 

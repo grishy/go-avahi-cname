@@ -70,44 +70,10 @@ jobs:
         with:
           go-version-file: go.mod
 
-      - name: Set up QEMU for cross-compilation of Docker images
-        uses: docker/setup-qemu-action@v4
-
-      - name: Set up Docker Buildx
-        uses: docker/setup-buildx-action@v4
-
-      - run: go mod download
-
+      # A snapshot builds the archives and one image for each platform. It does not push.
       - uses: goreleaser/goreleaser-action@v7
-        id: goreleaser
         with:
           distribution: goreleaser
-          version: v2.18.2
-          args: release --skip=publish --clean --snapshot
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-
-      - name: Extract metadata (tags, labels) for Docker base on Goreleaser
-        id: meta
-        uses: docker/metadata-action@v6
-        with:
-          images: |
-            ghcr.io/${{ github.repository }}
-          tags: |
-            type=raw,value=${{ fromJSON(steps.goreleaser.outputs.metadata).version }}
-
-      - name: Test build of Docker images
-        uses: docker/build-push-action@v7
-        with:
-          context: .
-          push: false
-          platforms: |
-            linux/amd64
-            linux/arm64
-            linux/arm/v7
-          tags: ${{ steps.meta.outputs.tags }}
-          labels: ${{ steps.meta.outputs.labels }}
-          build-args: |
-            VERSION=${{ fromJSON(steps.goreleaser.outputs.metadata).version }}
-          cache-from: type=gha
-          cache-to: type=gha,mode=max
+          version: v2.20.4
+          args: release --snapshot --clean
+      - run: docker run --rm ghcr.io/grishy/go-avahi-cname:latest-amd64 --version

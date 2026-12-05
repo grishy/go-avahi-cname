@@ -1,28 +1,12 @@
 # syntax=docker/dockerfile:1
 
-# NOTE: I build images for multi-arch because goreleaser works strange with multi-stage builds
-# Need a lot of additional configuration to build multi-arch images
-
-# STAGE 1: building the executable
-FROM docker.io/golang:1.27.1-alpine3.24 AS builder
-WORKDIR /build
-
-ARG VERSION
-
-COPY go.mod go.sum ./
-RUN go mod download
-
-COPY . .
-RUN CGO_ENABLED=0 \
-    go build \
-    -ldflags="-w -s -X main.version=${VERSION}" \
-    -o /go-avahi-cname
-
-# STAGE 2: build the container to run
+# GoReleaser builds the binary and puts it in the build context at
+# $TARGETPLATFORM/go-avahi-cname. See dockers_v2 in .goreleaser.yaml.
 FROM scratch
-COPY --from=builder /go-avahi-cname /go-avahi-cname
+ARG TARGETPLATFORM
+COPY $TARGETPLATFORM/go-avahi-cname /go-avahi-cname
 
 EXPOSE 5353/udp
 
 ENTRYPOINT ["/go-avahi-cname"]
-CMD [ "subdomain" ]
+CMD ["subdomain"]
