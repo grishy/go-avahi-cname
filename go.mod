@@ -1,4 +1,4 @@
-module github.com/grishy/go-avahi-cname
+module github.com/grishy/go-avahi-cname/v3
 
 go 1.27.1
 

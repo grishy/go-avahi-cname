@@ -14,7 +14,7 @@ import (
 	"github.com/mattn/go-isatty"
 	"github.com/urfave/cli/v3"
 
-	"github.com/grishy/go-avahi-cname/cmd"
+	"github.com/grishy/go-avahi-cname/v3/internal/cmd"
 )
 
 const (

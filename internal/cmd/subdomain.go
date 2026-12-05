@@ -11,7 +11,7 @@ import (
 	"github.com/miekg/dns"
 	"github.com/urfave/cli/v3"
 
-	"github.com/grishy/go-avahi-cname/avahi"
+	"github.com/grishy/go-avahi-cname/v3/internal/avahi"
 )
 
 const reconnectDelay = 5 * time.Second
