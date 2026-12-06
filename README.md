@@ -340,8 +340,7 @@ Add this to your configuration (NixOS 26.11 or later):
 }
 ```
 
-On NixOS 26.05, replace `settings.publish` with `publish.enable = true;` and
-`publish.userServices = true;`. A NixOS module for nixpkgs is in review:
+A NixOS module for nixpkgs is in review:
 [nixpkgs#489685](https://github.com/NixOS/nixpkgs/pull/489685).
 
 </details>
