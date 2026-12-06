@@ -340,6 +340,13 @@ Add this to your configuration (NixOS 26.11 or later):
 }
 ```
 
+NixOS 26.11 has version 2.7.0 of the package. For version 3, add this
+repository as the flake input `go-avahi-cname`, and use this package:
+
+```nix
+inputs.go-avahi-cname.packages.${pkgs.stdenv.hostPlatform.system}.default
+```
+
 A NixOS module for nixpkgs is in review:
 [nixpkgs#489685](https://github.com/NixOS/nixpkgs/pull/489685).
 
