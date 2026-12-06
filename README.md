@@ -89,7 +89,8 @@ Do you use it too? Tell me in an issue, and I will add your project.
 | macOS   | Finds all names. No setup.                                                |
 | Linux   | Finds `photos.local` with no setup. For `git.myhost.local`, see [below](#linux-finds-photoslocal-but-not-gitmyhostlocal). |
 | Windows | Does not find the names. See [below](#windows-does-not-find-the-names).   |
-| Phones  | Not tested yet. Please tell me in an issue.                               |
+| iPhone  | Safari finds `git.myhost.local`, also on iPad ([#25](https://github.com/grishy/go-avahi-cname/issues/25)). |
+| Android | Not tested yet. Please tell me in an issue.                               |
 
 ## Two modes
 
@@ -213,7 +214,7 @@ Then create `/etc/systemd/system/go-avahi-cname.service`:
 ```ini
 [Unit]
 Description=Publish mDNS CNAME records with Avahi
-Requires=avahi-daemon.service
+Wants=avahi-daemon.service
 After=avahi-daemon.service
 
 [Service]
@@ -231,8 +232,9 @@ sudo systemctl daemon-reload
 sudo systemctl enable --now go-avahi-cname
 ```
 
-`Requires=` restarts the tool when Avahi restarts. Do not use `DynamicUser=yes`:
-the D-Bus daemon of Debian and Ubuntu rejects such users.
+Use `Wants=`, not `Requires=`. With `Requires=`, systemd does not start the
+tool again after Avahi fails. Do not use `DynamicUser=yes`: the D-Bus daemon of
+Debian and Ubuntu rejects such users.
 
 </details>
 
@@ -389,6 +391,13 @@ these two steps:
    .local.
    .local
    ```
+
+### A name opens the wrong device
+
+Two devices publish the same name, for example `photos.local`. Then a client
+gets two answers and uses one of them. Publish each name on one device only. In
+the `subdomain` mode, the names on two hosts are different:
+`photos.host1.local` and `photos.host2.local`.
 
 ### Windows does not find the names
 
