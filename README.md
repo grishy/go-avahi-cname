@@ -297,41 +297,50 @@ service go_avahi_cname restart
 
 ### Nix and NixOS
 
-Try it without installation:
+nixpkgs has the package `go-avahi-cname`. The flake of this repository has the
+newest version. Try it without installation:
 
 ```bash
 nix run github:grishy/go-avahi-cname -- --help
 ```
 
 <details>
-<summary>NixOS module</summary>
+<summary>NixOS service</summary>
 
-Add the flake to your system flake and enable the service:
+Add this to your configuration (NixOS 26.11 or later):
 
 ```nix
+{ pkgs, ... }:
 {
-  inputs.go-avahi-cname.url = "github:grishy/go-avahi-cname";
+  services.avahi = {
+    enable = true;
+    # Publish the host address, and let other programs publish records.
+    settings.publish = {
+      disable-publishing = false;
+      disable-user-service-publishing = false;
+      publish-addresses = true;
+    };
+  };
 
-  outputs = { nixpkgs, go-avahi-cname, ... }: {
-    nixosConfigurations.myhost = nixpkgs.lib.nixosSystem {
-      modules = [
-        ./configuration.nix
-        go-avahi-cname.nixosModules.default
-        {
-          services.go-avahi-cname.enable = true;
-          # For the cname mode:
-          # services.go-avahi-cname.args = [ "cname" "git" "photos" ];
-        }
-      ];
+  systemd.services.go-avahi-cname = {
+    description = "Publish mDNS CNAME records with Avahi";
+    wants = [ "avahi-daemon.service" ];
+    after = [ "avahi-daemon.service" ];
+    wantedBy = [ "multi-user.target" ];
+    serviceConfig = {
+      ExecStart = "${pkgs.go-avahi-cname}/bin/go-avahi-cname subdomain";
+      Restart = "on-failure";
+      RestartSec = 5;
+      # The D-Bus broker of NixOS accepts dynamic users.
+      DynamicUser = true;
     };
   };
 }
 ```
 
-The module also enables Avahi and lets it publish the records of the tool.
-NixOS does not allow this by default. The flake also has the package
-(`packages.<system>.default`) and an overlay (`overlays.default`). nixpkgs has
-the package `go-avahi-cname` too, but its version can be older.
+On NixOS 26.05, replace `settings.publish` with `publish.enable = true;` and
+`publish.userServices = true;`. A NixOS module for nixpkgs is in review:
+[nixpkgs#489685](https://github.com/NixOS/nixpkgs/pull/489685).
 
 </details>
 

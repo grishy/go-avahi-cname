@@ -12,14 +12,7 @@
       nixpkgs,
       flake-utils,
     }:
-    {
-      overlays.default = final: _prev: {
-        go-avahi-cname = self.packages.${final.stdenv.hostPlatform.system}.default;
-      };
-
-      nixosModules.default = import ./nix/module.nix self;
-    }
-    // flake-utils.lib.eachDefaultSystem (
+    flake-utils.lib.eachDefaultSystem (
       system:
       let
         pkgs = nixpkgs.legacyPackages.${system};
@@ -27,16 +20,16 @@
         version = self.shortRev or self.dirtyShortRev or "unknown";
       in
       {
-        packages.default = (pkgs.buildGoModule.override { go = pkgs.go_1_27; }) {
+        packages.default = pkgs.buildGo127Module {
           pname = "go-avahi-cname";
           inherit version;
           src = ./.;
           # After a change in go.mod, nix build prints the new hash.
           vendorHash = "sha256-25mTJ8LJcvB/tA3kYM9TGufshBiAi2YnN/eRZRrGnSk=";
           ldflags = [
-            "-s"
             "-w"
-            "-X main.version=${version}"
+            "-s"
+            "-X=main.version=${version}"
           ];
           meta = {
             description = "Publish mDNS CNAME records for this host through Avahi";
