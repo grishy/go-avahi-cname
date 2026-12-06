@@ -233,8 +233,8 @@ sudo systemctl enable --now go-avahi-cname
 ```
 
 Use `Wants=`, not `Requires=`. With `Requires=`, systemd does not start the
-tool again after Avahi fails. Do not use `DynamicUser=yes`: the D-Bus daemon of
-Debian and Ubuntu rejects such users.
+tool again after Avahi fails to start. Do not use `DynamicUser=yes`: the D-Bus
+daemon of Debian and Ubuntu rejects such users.
 
 </details>
 
@@ -333,7 +333,7 @@ Add this to your configuration (NixOS 26.11 or later):
       ExecStart = "${pkgs.go-avahi-cname}/bin/go-avahi-cname subdomain";
       Restart = "on-failure";
       RestartSec = 5;
-      # The D-Bus broker of NixOS accepts dynamic users.
+      # The default D-Bus broker of NixOS accepts dynamic users.
       DynamicUser = true;
     };
   };
