@@ -34,24 +34,21 @@ docker run -d --name go-avahi-cname --restart unless-stopped --network host \
   ghcr.io/grishy/go-avahi-cname:latest
 ```
 
-Then, on a Mac in the same network, try any name. `myhost` is the output of
-`hostname` on the machine.
+Then, on a Mac/Linux/etc. in the same network, try any name.
+`myhost` is the output of `hostname` on the machine.
 
 ```bash
 ping hello.myhost.local
 ```
 
 Avahi must run on the machine: `systemctl is-active avahi-daemon` shows
-`active`. Raspberry Pi OS and the desktop versions of Ubuntu and Debian include
-it.
+`active`.
 
 ## Why
 
 A small home server often runs many services: Git, a photo gallery, a
 dashboard. A reverse proxy such as Caddy, Traefik or nginx can send each name to
-its service, but first each service needs a name. go-avahi-cname gives these
-names. Each name is an alias (a CNAME record) of the machine, and Avahi tells
-the network about it with multicast DNS (mDNS).
+its service, but first each service needs a name.
 
 With [Caddy](https://caddyserver.com/docs/caddyfile), for example:
 
@@ -64,6 +61,7 @@ http://photos.myhost.local {
 	reverse_proxy localhost:2342
 }
 ```
+
 
 - ✅ **Every subdomain works.** You do not keep a list of names.
 - ✅ **Or only your names**, also outside your host name, as `photos.local`.
@@ -80,17 +78,15 @@ http://photos.myhost.local {
 - Many home labs: Ansible roles, NixOS configurations and Raspberry Pi setups
   ([search on GitHub](https://github.com/search?q=go-avahi-cname&type=code)).
 
-Do you use it too? Tell me in an issue, and I will add your project.
 
 ## Which devices find the names
 
 | Device  | Result                                                                    |
 | ------- | ------------------------------------------------------------------------- |
-| macOS   | Finds all names. No setup.                                                |
+| macOS   | Finds all names. No setup. Thx Apple here                                 |
 | Linux   | Finds `photos.local` with no setup. For `git.myhost.local`, see [below](#linux-finds-photoslocal-but-not-gitmyhostlocal). |
 | Windows | Does not find the names. See [below](#windows-does-not-find-the-names).   |
 | iPhone  | Safari finds `git.myhost.local`, also on iPad ([#25](https://github.com/grishy/go-avahi-cname/issues/25)). |
-| Android | Not tested yet. Please tell me in an issue.                               |
 
 ## Two modes
 
@@ -107,10 +103,7 @@ go-avahi-cname subdomain
 The tool listens to mDNS questions together with Avahi. When a device asks for
 a name that ends with your host name, for example `git.myhost.local`, the tool
 gives Avahi the alias, and Avahi answers. The first question for a new name can
-stay without an answer; the device asks again after a short time.
-
-The tool keeps the 256 names that devices asked for most recently. A new name
-replaces the oldest one, and the old name comes back when a device asks again.
+stay without an answer, then the device asks again after a short time.
 
 ### `cname`: only the names that you give
 
@@ -361,8 +354,8 @@ go install github.com/grishy/go-avahi-cname/v3@latest
 ## Troubleshooting
 
 First, look at the log: `docker logs go-avahi-cname`, or
-`journalctl -u go-avahi-cname`. Add `--debug` before the command to see each
-step: `go-avahi-cname --debug subdomain`.
+`journalctl -u go-avahi-cname`. You can add `--debug` before
+the command to see each step: `go-avahi-cname --debug subdomain`.
 
 ### No device finds the names
 
