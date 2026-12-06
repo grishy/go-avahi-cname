@@ -1,39 +1,37 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"io"
 	"log/slog"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
 	"github.com/urfave/cli/v3"
 )
 
-// Keep each invocation and its observable parsing results together.
-//
-//nolint:gocognit
+//nolint:gocognit // One table keeps each command line next to its results.
 func TestCLICompatibility(t *testing.T) {
 	originalLogger := slog.Default()
 	t.Cleanup(func() { slog.SetDefault(originalLogger) })
 
 	tests := []struct {
-		name     string
-		args     []string
-		env      map[string]string
-		ttl      uint
-		interval uint
-		fqdn     string
-		debug    bool
-		names    []string
+		name  string
+		args  []string
+		env   map[string]string
+		ttl   uint32
+		fqdn  string
+		debug bool
+		names []string
 	}{
 		{
-			name:     "cname defaults",
-			args:     []string{"cname", "first", "second"},
-			ttl:      600,
-			interval: 300,
-			names:    []string{"first", "second"},
+			name:  "cname defaults",
+			args:  []string{"cname", "first", "second"},
+			ttl:   600,
+			names: []string{"first", "second"},
 		},
 		{
 			name: "subdomain defaults",
@@ -41,14 +39,13 @@ func TestCLICompatibility(t *testing.T) {
 			ttl:  600,
 		},
 		{
-			name:     "environment",
-			args:     []string{"cname", "first"},
-			env:      map[string]string{"TTL": "42", "INTERVAL": "12", "FQDN": "env.local.", "DEBUG": "true"},
-			ttl:      42,
-			interval: 12,
-			fqdn:     "env.local.",
-			debug:    true,
-			names:    []string{"first"},
+			name:  "environment",
+			args:  []string{"cname", "first"},
+			env:   map[string]string{"TTL": "42", "INTERVAL": "12", "FQDN": "env.local.", "DEBUG": "true"},
+			ttl:   42,
+			fqdn:  "env.local.",
+			debug: true,
+			names: []string{"first"},
 		},
 		{
 			name: "flags override environment",
@@ -57,17 +54,14 @@ func TestCLICompatibility(t *testing.T) {
 				"cname",
 				"--ttl",
 				"2",
-				"--interval",
-				"3",
 				"--fqdn",
 				"flag.local.",
 				"first",
 			},
-			env:      map[string]string{"TTL": "42", "INTERVAL": "12", "FQDN": "env.local.", "DEBUG": "true"},
-			ttl:      2,
-			interval: 3,
-			fqdn:     "flag.local.",
-			names:    []string{"first"},
+			env:   map[string]string{"TTL": "42", "INTERVAL": "12", "FQDN": "env.local.", "DEBUG": "true"},
+			ttl:   2,
+			fqdn:  "flag.local.",
+			names: []string{"first"},
 		},
 		{
 			name:  "debug alias and subdomain flags",
@@ -77,18 +71,22 @@ func TestCLICompatibility(t *testing.T) {
 			debug: true,
 		},
 		{
-			name:     "flags after a name are parsed",
-			args:     []string{"cname", "first", "--ttl", "2"},
-			ttl:      2,
-			interval: 300,
-			names:    []string{"first"},
+			name:  "flags after a name are parsed",
+			args:  []string{"cname", "first", "--ttl", "2"},
+			ttl:   2,
+			names: []string{"first"},
 		},
 		{
-			name:     "double dash",
-			args:     []string{"cname", "--", "--help"},
-			ttl:      600,
-			interval: 300,
-			names:    []string{"--help"},
+			name:  "v2 interval flag is accepted",
+			args:  []string{"cname", "--interval", "0", "first"},
+			ttl:   600,
+			names: []string{"first"},
+		},
+		{
+			name:  "double dash",
+			args:  []string{"cname", "--", "--help"},
+			ttl:   600,
+			names: []string{"--help"},
 		},
 	}
 
@@ -125,22 +123,55 @@ func TestCLICompatibility(t *testing.T) {
 			if !ok || !deadline.Equal(expected) {
 				t.Error("action lost the shutdown context deadline")
 			}
-			if parsed.Uint("ttl") != tt.ttl || parsed.String("fqdn") != tt.fqdn || parsed.Bool("debug") != tt.debug {
+			if parsed.Uint32("ttl") != tt.ttl || parsed.String("fqdn") != tt.fqdn || parsed.Bool("debug") != tt.debug {
 				t.Errorf(
 					"flags: ttl=%d fqdn=%q debug=%v",
-					parsed.Uint("ttl"),
+					parsed.Uint32("ttl"),
 					parsed.String("fqdn"),
 					parsed.Bool("debug"),
 				)
-			}
-			if parsed.Name == "cname" && parsed.Uint("interval") != tt.interval {
-				t.Errorf("interval=%d, want %d", parsed.Uint("interval"), tt.interval)
 			}
 			if !slices.Equal(parsed.Args().Slice(), tt.names) {
 				t.Errorf("names=%q, want %q", parsed.Args().Slice(), tt.names)
 			}
 			if slog.Default().Enabled(actionContext, slog.LevelDebug) != tt.debug {
 				t.Error("debug flag was not applied to the logger")
+			}
+		})
+	}
+}
+
+// main prints the error one time, so the cli library must not print it.
+func TestCLIRejectsInvalidInput(t *testing.T) {
+	tests := [][]string{
+		{"cname", "--ttl", "0", "first"},
+		{"subdomain", "--ttl", "0"},
+		{"cname", "--ttl", "4294967296", "first"},
+		{"cname", "--unknown", "first"},
+		{"--unknown", "subdomain"},
+	}
+
+	for _, args := range tests {
+		t.Run(strings.Join(args, " "), func(t *testing.T) {
+			t.Setenv("TTL", "")
+			t.Setenv("INTERVAL", "")
+
+			var output bytes.Buffer
+			app := newCommand()
+			app.Writer = &output
+			app.ErrWriter = &output
+			for _, command := range app.Commands {
+				command.Action = func(context.Context, *cli.Command) error {
+					t.Error("command action was called")
+					return nil
+				}
+			}
+
+			if err := app.Run(t.Context(), append([]string{appName}, args...)); err == nil {
+				t.Error("want an error")
+			}
+			if output.Len() > 0 {
+				t.Errorf("cli printed:\n%s", output.String())
 			}
 		})
 	}

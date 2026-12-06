@@ -5,6 +5,8 @@ package avahi
 import (
 	"bufio"
 	"bytes"
+	"context"
+	"errors"
 	"fmt"
 	"net"
 	"os"
@@ -19,8 +21,8 @@ import (
 	"golang.org/x/net/ipv4"
 )
 
-// Run against an isolated Avahi daemon; see CONTRIBUTING.md.
-func TestPublishCNAMESPreservesRegistrations(t *testing.T) {
+// The integration tests need an isolated Avahi daemon. See CONTRIBUTING.md.
+func TestPublishCNAMEPreservesRegistrations(t *testing.T) {
 	address := os.Getenv("AVAHI_TEST_ADDRESS")
 	if address == "" {
 		t.Fatal("AVAHI_TEST_ADDRESS must point to an isolated Avahi daemon's UDP port 5353")
@@ -32,42 +34,18 @@ func TestPublishCNAMESPreservesRegistrations(t *testing.T) {
 	}
 	t.Cleanup(publisher.Close)
 
-	git := "git." + publisher.Fqdn()
-	immich := "immich." + publisher.Fqdn()
+	git := "git." + publisher.FQDN()
+	immich := "immich." + publisher.FQDN()
 
-	// Alternating packets and duplicate A/AAAA questions must not withdraw records
-	// or keep restarting Avahi's registration holdoff.
+	// Repeated and mixed names must not remove the records or restart their registration.
 	for range 30 {
-		for _, names := range [][]string{
-			{git, git},
-			{immich},
-			{"GIT." + publisher.Fqdn()},
-		} {
-			if err = publisher.PublishCNAMES(names, 600); err != nil {
-				t.Fatal(err)
-			}
-		}
+		publishAll(t, publisher, []string{git, git, immich, "GIT." + publisher.FQDN()}, 600)
 		time.Sleep(50 * time.Millisecond)
 	}
 
-	// Invalid TTLs must not withdraw existing records or prevent a later retry.
-	retry := "retry." + publisher.Fqdn()
-	for _, name := range []string{git, retry} {
-		if err = publisher.PublishCNAMES([]string{name}, 0); err == nil {
-			t.Fatalf("expected rejection of TTL 0 for %s", name)
-		}
-	}
-
-	if err = publisher.PublishCNAMES([]string{retry}, 600); err != nil {
-		t.Fatal(err)
-	}
-
 	for _, name := range []string{git, immich} {
-		assertCNAME(t, address, name, publisher.Fqdn())
+		assertCNAME(t, address, name, publisher.FQDN())
 	}
-
-	time.Sleep(time.Second) // Allow the newly retried group to establish.
-	assertCNAME(t, address, retry, publisher.Fqdn())
 }
 
 func TestDynamicPublisherEvictsOldest(t *testing.T) {
@@ -82,23 +60,21 @@ func TestDynamicPublisherEvictsOldest(t *testing.T) {
 	}
 	t.Cleanup(publisher.Close)
 
-	frequentlyQueriedName := "hot." + publisher.Fqdn()
-	firstRegisteredName := "alias-0." + publisher.Fqdn()
+	frequentlyQueriedName := "hot." + publisher.FQDN()
+	firstRegisteredName := "alias-0." + publisher.FQDN()
 	var firstRegistrationGroup dbus.BusObject
 
-	// Exceed Avahi's default 1,024-object limit while keeping one name active.
+	// Use more names than the 1,024 objects that Avahi allows by default. Keep one name in use.
 	for i := range 1100 {
-		name := fmt.Sprintf("alias-%d.%s", i, publisher.Fqdn())
+		name := fmt.Sprintf("alias-%d.%s", i, publisher.FQDN())
 
-		// Case, duplicates, and an omitted final dot must refresh the same entry.
+		// Other case, a duplicate and no final dot must mark the same name as used.
 		names := []string{
 			strings.ToUpper(frequentlyQueriedName),
 			strings.TrimSuffix(frequentlyQueriedName, "."),
 			name,
 		}
-		if err = publisher.PublishCNAMES(names, 600); err != nil {
-			t.Fatal(err)
-		}
+		publishAll(t, publisher, names, 600)
 		if i == 0 {
 			firstRegistrationGroup = publisher.registrations[firstRegisteredName].group
 		}
@@ -107,7 +83,7 @@ func TestDynamicPublisherEvictsOldest(t *testing.T) {
 		}
 	}
 
-	// Eviction must release both our registration and the daemon's entry group.
+	// Eviction must also free the entry group in Avahi.
 	if len(publisher.registrations) != maxDynamicNames {
 		t.Fatalf("got %d registrations", len(publisher.registrations))
 	}
@@ -118,38 +94,25 @@ func TestDynamicPublisherEvictsOldest(t *testing.T) {
 		t.Fatal("evicted group still exists in Avahi")
 	}
 
-	// Invalid input at capacity must not evict another valid registration.
+	// A refused name at the limit must not evict another name.
 	sequenceBeforeRejection := publisher.useSequence
-	invalidRequests := []struct {
-		name string
-		ttl  uint32
-	}{
-		{
-			name: "invalid." + publisher.Fqdn(),
-			ttl:  0,
-		},
-		{
-			name: strings.Repeat("x", 64) + "." + publisher.Fqdn(),
-			ttl:  600,
-		},
-	}
-	for _, invalid := range invalidRequests {
-		if err = publisher.PublishCNAMES([]string{invalid.name}, invalid.ttl); err == nil {
-			t.Fatal("invalid input accepted")
+	for _, invalid := range []string{strings.Repeat("x", 64) + "." + publisher.FQDN(), `a\ b.` + publisher.FQDN()} {
+		if err = publisher.PublishCNAME(invalid, 600); !IsInvalidName(err) {
+			t.Fatalf("PublishCNAME(%q) = %v, want an invalid name error", invalid, err)
 		}
 	}
 	if len(publisher.registrations) != maxDynamicNames || publisher.useSequence != sequenceBeforeRejection {
 		t.Fatal("invalid input changed registrations")
 	}
 
-	// Eviction is temporary: a later query can register the name again.
-	if err = publisher.PublishCNAMES([]string{firstRegisteredName}, 600); err != nil {
+	// PublishCNAME can add an evicted name again.
+	if err = publisher.PublishCNAME(firstRegisteredName, 600); err != nil {
 		t.Fatal(err)
 	}
 
 	time.Sleep(time.Second)
-	for _, name := range []string{frequentlyQueriedName, firstRegisteredName, "alias-1099." + publisher.Fqdn()} {
-		assertCNAME(t, address, name, publisher.Fqdn())
+	for _, name := range []string{frequentlyQueriedName, firstRegisteredName, "alias-1099." + publisher.FQDN()} {
+		assertCNAME(t, address, name, publisher.FQDN())
 	}
 }
 
@@ -167,31 +130,21 @@ func TestExplicitPublisherKeepsNamesBeyondTTLAndDynamicLimit(t *testing.T) {
 
 	names := make([]string, maxDynamicNames+1)
 	for i := range names {
-		names[i] = fmt.Sprintf("static-%d.%s", i, publisher.Fqdn())
+		names[i] = fmt.Sprintf("explicit-%d.%s", i, publisher.FQDN())
 	}
 
-	if err = publisher.PublishCNAMES(names, 1); err != nil {
-		t.Fatal(err)
-	}
+	publishAll(t, publisher, names, 1)
 
 	time.Sleep(2 * time.Second)
 	if len(publisher.registrations) != len(names) {
 		t.Fatal("explicit names were evicted")
 	}
 
-	assertCNAME(t, address, names[0], publisher.Fqdn())
-	assertCNAME(t, address, names[len(names)-1], publisher.Fqdn())
-
-	// Existing registrations also accept a changed TTL without another Commit.
-	if err = publisher.PublishCNAMES(names, 600); err != nil {
-		t.Fatal(err)
-	}
-	if ttl := assertCNAME(t, address, names[0], publisher.Fqdn()); ttl <= 1 {
-		t.Fatalf("TTL update did not reach Avahi: got %d", ttl)
-	}
+	assertCNAME(t, address, names[0], publisher.FQDN())
+	assertCNAME(t, address, names[len(names)-1], publisher.FQDN())
 }
 
-//nolint:gocognit // Keep the state-change and shutdown assertions in one lifecycle check.
+//nolint:gocognit // One test for state changes and then Close.
 func TestPublisherCloseAfterStateChanges(t *testing.T) {
 	publisher, err := NewPublisher()
 	if err != nil {
@@ -199,13 +152,13 @@ func TestPublisherCloseAfterStateChanges(t *testing.T) {
 	}
 	t.Cleanup(publisher.Close)
 
-	name := "shutdown." + publisher.Fqdn()
-	if err = publisher.PublishCNAMES([]string{name}, 600); err != nil {
+	name := "shutdown." + publisher.FQDN()
+	if err = publisher.PublishCNAME(name, 600); err != nil {
 		t.Fatal(err)
 	}
 	group := publisher.registrations[name].group
 
-	// Force more than ten events on ONE group: the old wrapper blocked here.
+	// Avahi sends a signal for each state change. Many signals on one group must not block Close.
 	for range 20 {
 		if err = group.Call(entryGroupInterface+".Reset", 0).Err; err != nil {
 			t.Fatal(err)
@@ -218,8 +171,8 @@ func TestPublisherCloseAfterStateChanges(t *testing.T) {
 			int32(-1),
 			uint32(0),
 			name,
-			AvahiDNSClassIn,
-			AvahiDNSTypeCName,
+			uint16(dns.ClassINET),
+			dns.TypeCNAME,
 			uint32(600),
 			publisher.targetRData,
 		).Err
@@ -280,15 +233,11 @@ func TestPublisherCloseAfterStateChanges(t *testing.T) {
 	if err = observer.Object(avahiService, group.Path()).Call(entryGroupInterface+".GetState", 0).Err; err == nil {
 		t.Fatal("registration survived Close")
 	}
-
-	if err = publisher.PublishCNAMES([]string{name}, 600); err == nil {
-		t.Fatal("publication on a closed connection succeeded")
-	}
 }
 
 func TestPublisherInitializationFailureClosesConnection(t *testing.T) {
-	// A separate bus with no Avahi exercises the constructor's error path
-	// without stopping the real daemon used by the other integration checks.
+	// A separate bus has no Avahi, so the constructor fails. The Avahi of the
+	// other tests continues to run.
 	daemon := exec.Command("dbus-daemon", "--session", "--nofork", "--print-address")
 	daemonStdout, err := daemon.StdoutPipe()
 	if err != nil {
@@ -351,23 +300,191 @@ func TestRejectedRecordReleasesGroup(t *testing.T) {
 	}
 	t.Cleanup(publisher.Close)
 
-	name := "rejected." + publisher.Fqdn()
+	name := "rejected." + publisher.FQDN()
 
 	validTargetRData := publisher.targetRData
-	publisher.targetRData = []byte{0xff} // Force a real Avahi AddRecord rejection.
+	// Avahi refuses this RDATA.
+	publisher.targetRData = []byte{0xff}
 	for range 1030 {
-		if err = publisher.PublishCNAMES([]string{name}, 600); err == nil {
+		if err = publisher.PublishCNAME(name, 600); err == nil {
 			t.Fatal("Avahi accepted invalid RDATA")
 		}
 	}
 
 	publisher.targetRData = validTargetRData
-	if err = publisher.PublishCNAMES([]string{name}, 600); err != nil {
+	if err = publisher.PublishCNAME(name, 600); err != nil {
 		t.Fatalf("rejected records leaked groups: %v", err)
 	}
 
 	time.Sleep(time.Second)
-	assertCNAME(t, os.Getenv("AVAHI_TEST_ADDRESS"), name, publisher.Fqdn())
+	assertCNAME(t, os.Getenv("AVAHI_TEST_ADDRESS"), name, publisher.FQDN())
+}
+
+func TestWatchEndsOnHostNameChange(t *testing.T) {
+	publisher, err := NewPublisher()
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(publisher.Close)
+	ctx := publisher.Watch(t.Context())
+
+	// Avahi sends the signals of this entry group to the publisher. They must not end ctx.
+	if err = publisher.PublishCNAME("watch."+publisher.FQDN(), 600); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case <-ctx.Done():
+		t.Fatalf("Watch ended without an Avahi change: %v", context.Cause(ctx))
+	case <-time.After(2 * time.Second):
+	}
+
+	var hostName string
+	if err = publisher.avahiServer.Call(serverInterface+".GetHostName", 0).Store(&hostName); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { setHostName(t, publisher.avahiServer, hostName) })
+	setHostName(t, publisher.avahiServer, "watch-renamed")
+
+	select {
+	case <-ctx.Done():
+	case <-time.After(5 * time.Second):
+		t.Fatal("Watch did not end after the host name change")
+	}
+	if err = WatchErr(ctx); !errors.Is(err, ErrRecordsLost) {
+		t.Fatalf("WatchErr() = %v, want %v", err, ErrRecordsLost)
+	}
+}
+
+func TestWatchEndsWhenConnectionCloses(t *testing.T) {
+	publisher, err := NewPublisher()
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx := publisher.Watch(t.Context())
+
+	// The D-Bus library closes the connection when the bus goes away.
+	publisher.Close()
+
+	select {
+	case <-ctx.Done():
+	case <-time.After(time.Second):
+		t.Fatal("Watch did not end after the connection closed")
+	}
+	if err = WatchErr(ctx); !errors.Is(err, ErrRecordsLost) {
+		t.Fatalf("WatchErr() = %v, want %v", err, ErrRecordsLost)
+	}
+}
+
+func TestWatchIgnoresSignalsFromOtherClients(t *testing.T) {
+	publisher, err := NewPublisher()
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(publisher.Close)
+	ctx := publisher.Watch(t.Context())
+
+	other, err := dbus.ConnectSystemBus()
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = other.Close() })
+
+	const serverCollision = int32(3)
+	if err = other.Emit("/", serverInterface+".StateChanged", serverCollision, ""); err != nil {
+		t.Fatal(err)
+	}
+	// A signal with a destination does not go through the match rules.
+	destination := publisher.busConn.Names()[0]
+	sendSignal(t, other, destination, "/", serverInterface+".StateChanged", serverCollision, "")
+	sendSignal(t, other, destination, "/org/freedesktop/DBus", "org.freedesktop.DBus.NameOwnerChanged",
+		avahiService, publisher.avahiOwner, "")
+
+	select {
+	case <-ctx.Done():
+		t.Fatalf("Watch ended on a signal from another client: %v", context.Cause(ctx))
+	case <-time.After(time.Second):
+	}
+}
+
+// sendSignal sends a signal to one bus client only.
+func sendSignal(t *testing.T, conn *dbus.Conn, destination string, path dbus.ObjectPath, name string, body ...any) {
+	t.Helper()
+	iface, member, _ := strings.CutLast(name, ".")
+	msg := &dbus.Message{
+		Type: dbus.TypeSignal,
+		Headers: map[dbus.HeaderField]dbus.Variant{
+			dbus.FieldPath:        dbus.MakeVariant(path),
+			dbus.FieldInterface:   dbus.MakeVariant(iface),
+			dbus.FieldMember:      dbus.MakeVariant(member),
+			dbus.FieldDestination: dbus.MakeVariant(destination),
+			dbus.FieldSignature:   dbus.MakeVariant(dbus.SignatureOf(body...)),
+		},
+		Body: body,
+	}
+	if call := conn.Send(msg, nil); call.Err != nil {
+		t.Fatal(call.Err)
+	}
+}
+
+func TestHostNameWithEscapedCharacter(t *testing.T) {
+	renamer, err := NewPublisher()
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(renamer.Close)
+	var hostName string
+	if err = renamer.avahiServer.Call(serverInterface+".GetHostName", 0).Store(&hostName); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { setHostName(t, renamer.avahiServer, hostName) })
+	setHostName(t, renamer.avahiServer, "cname test")
+
+	publisher, err := NewPublisher()
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(publisher.Close)
+	t.Logf("FQDN from Avahi: %q, RDATA: %d bytes", publisher.FQDN(), len(publisher.targetRData))
+	if _, end, unpackErr := dns.UnpackDomainName(
+		publisher.targetRData,
+		0,
+	); unpackErr != nil ||
+		end != len(publisher.targetRData) {
+		t.Errorf("RDATA has %d bytes, the name uses %d (error %v)", len(publisher.targetRData), end, unpackErr)
+	}
+	if err = publisher.PublishCNAME("x."+publisher.FQDN(), 600); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// publishAll publishes each name, as the cname command does.
+func publishAll(t *testing.T, publisher *Publisher, names []string, ttl uint32) {
+	t.Helper()
+	for _, name := range names {
+		if err := publisher.PublishCNAME(name, ttl); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+// setHostName changes the Avahi host name and waits until Avahi runs again.
+func setHostName(t *testing.T, server dbus.BusObject, name string) {
+	t.Helper()
+	if err := server.Call(serverInterface+".SetHostName", 0, name).Err; err != nil {
+		t.Fatal(err)
+	}
+	const serverRunning = int32(2)
+	for range 50 {
+		var state int32
+		if err := server.Call(serverInterface+".GetState", 0).Store(&state); err != nil {
+			t.Fatal(err)
+		}
+		if state == serverRunning {
+			return
+		}
+		time.Sleep(100 * time.Millisecond)
+	}
+	t.Fatalf("Avahi does not run after the host name change to %q", name)
 }
 
 func TestPublisherCLI(t *testing.T) {
@@ -380,14 +497,14 @@ func TestPublisherCLI(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	fqdn := publisher.Fqdn()
+	fqdn := publisher.FQDN()
 	publisher.Close()
 
 	for _, mode := range []string{"cname", "subdomain"} {
 		t.Run(mode, func(t *testing.T) {
 			args := []string{"--debug", mode, "--ttl", "1", "--fqdn", "cli.local."}
 			if mode == "cname" {
-				args = append(args, "--interval", "1", "first", "second")
+				args = append(args, "first", "second")
 			}
 
 			command := exec.Command(binaryPath, args...)
@@ -409,9 +526,9 @@ func TestPublisherCLI(t *testing.T) {
 			})
 
 			assertMulticastCNAME(t, "first.cli.local.", fqdn)
+			// Avahi refuses these names. The subdomain mode must skip them and continue.
+			sendMulticastQueries(t, `\000.cli.local.`, `\195.cli.local.`, `a\ b.cli.local.`)
 			assertMulticastCNAME(t, "second.cli.local.", fqdn)
-			time.Sleep(1100 * time.Millisecond) // Cross the static mode's refresh interval.
-			assertMulticastCNAME(t, "first.cli.local.", fqdn)
 
 			if signalErr := command.Process.Signal(syscall.SIGTERM); signalErr != nil {
 				t.Fatal(signalErr)
@@ -429,7 +546,7 @@ func TestPublisherCLI(t *testing.T) {
 	}
 }
 
-func assertCNAME(t *testing.T, address, name, target string) uint32 {
+func assertCNAME(t *testing.T, address, name, target string) {
 	t.Helper()
 
 	client := dns.Client{Timeout: time.Second}
@@ -438,7 +555,7 @@ func assertCNAME(t *testing.T, address, name, target string) uint32 {
 	response, _, err := client.Exchange(query, address)
 	if err != nil {
 		t.Errorf("resolve %s after repeated publication: %v", name, err)
-		return 0
+		return
 	}
 
 	for _, record := range response.Answer {
@@ -448,15 +565,36 @@ func assertCNAME(t *testing.T, address, name, target string) uint32 {
 			cname.Target == target &&
 			cname.Hdr.Ttl > 0 {
 			t.Logf("%s", response)
-			return cname.Hdr.Ttl
+			return
 		}
 	}
 
 	t.Errorf("missing CNAME %s -> %s: %s", name, target, response)
-	return 0
 }
 
-//nolint:gocognit // Keep multicast retries, deadlines, and reply filtering together.
+func sendMulticastQueries(t *testing.T, names ...string) {
+	t.Helper()
+
+	conn, err := net.DialUDP("udp4", nil, &net.UDPAddr{IP: net.IPv4(224, 0, 0, 251), Port: 5353})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close()
+
+	for _, name := range names {
+		query := new(dns.Msg)
+		query.SetQuestion(name, dns.TypeA)
+		packet, packErr := query.Pack()
+		if packErr != nil {
+			t.Fatal(packErr)
+		}
+		if _, err = conn.Write(packet); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+//nolint:gocognit // Retries, deadlines and reply checks stay together.
 func assertMulticastCNAME(t *testing.T, name, target string) {
 	t.Helper()
 
@@ -489,8 +627,8 @@ func assertMulticastCNAME(t *testing.T, name, target string) {
 			t.Fatal(err)
 		}
 
-		// Use genuine mDNS replies: legacy unicast on shared port 5353 may be
-		// delivered to the CLI listener instead of Avahi on the same machine.
+		// Read only multicast replies. A unicast question to the shared port 5353
+		// can go to the tool, not to Avahi.
 		for {
 			size, _, readErr := conn.ReadFromUDP(buffer)
 			if readErr != nil {

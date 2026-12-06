@@ -1,40 +1,75 @@
 # yaml-language-server: $schema=https://goreleaser.com/static/schema.json
-# https://github.com/goreleaser/goreleaser/pull/4391
 version: 2
+
+# Without this, GoReleaser can take the name "v3" from the go.mod module path.
+project_name: go-avahi-cname
 
 report_sizes: true
 
 builds:
-  # https://goreleaser.com/customization/builds/go/
   - env:
       - CGO_ENABLED=0
     flags:
       - -trimpath
     ldflags:
       - -w -s
-      - -X main.version={{.Version}}
-      - -X main.commit={{.ShortCommit}}
-      - -X main.date={{.CommitDate}}
+      - -X main.version={{.Tag}}
     goos:
       - linux
-      - darwin
+      - freebsd
     goarch:
       - "386"
       - "amd64"
       - "arm"
       - "arm64"
+    goarm:
+      - "6"
+      - "7"
+    ignore:
+      # FreeBSD: only the 64-bit platforms.
+      - goos: freebsd
+        goarch: "386"
+      - goos: freebsd
+        goarch: arm
     mod_timestamp: "{{ .CommitTimestamp }}"
 
+dockers_v2:
+  # https://goreleaser.com/customization/package/dockers_v2/
+  # The image gets the binaries from the builds above. No QEMU is necessary.
+  - images:
+      - ghcr.io/grishy/go-avahi-cname
+    tags:
+      - "{{ .Version }}"
+      - "{{ if not .Prerelease }}latest{{ end }}"
+    platforms:
+      - linux/386
+      - linux/amd64
+      - linux/arm/v6
+      - linux/arm/v7
+      - linux/arm64
+    # The release workflow used docker/metadata-action. These are its labels.
+    labels:
+      org.opencontainers.image.title: "{{ .ProjectName }}"
+      org.opencontainers.image.description: Lightweight mDNS publisher of subdomains for your machine
+      org.opencontainers.image.url: https://github.com/grishy/go-avahi-cname
+      org.opencontainers.image.source: https://github.com/grishy/go-avahi-cname
+      org.opencontainers.image.version: "{{ .Version }}"
+      org.opencontainers.image.revision: "{{ .FullCommit }}"
+      org.opencontainers.image.created: "{{ .Date }}"
+      org.opencontainers.image.licenses: MIT
+    # GoReleaser adds the SBOM (sbom: true is the default) only to the pushed
+    # image. Do the same for provenance: snapshot builds use --load, and the
+    # classic Docker image store does not keep attestations.
+    flags:
+      - "{{ if not .IsSnapshot }}--provenance=true{{ end }}"
+
 archives:
-  # https://goreleaser.com/customization/archive/
   - formats: ["tar.gz"]
 
 checksum:
-  # https://goreleaser.com/customization/checksum/
   name_template: "checksums.txt"
 
 release:
-  # https://goreleaser.com/customization/release/
   target_commitish: "{{ .Commit }}"
   mode: replace
   header: |
@@ -45,7 +80,6 @@ release:
   skip_upload: false
 
 changelog:
-  # https://goreleaser.com/customization/changelog/
   sort: asc
   filters:
     exclude:

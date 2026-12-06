@@ -6,15 +6,14 @@ import (
 	"log/slog"
 	"os"
 	"os/signal"
+	"runtime/debug"
 	"syscall"
 	"time"
 
-	goversion "github.com/caarlos0/go-version"
 	"github.com/lmittmann/tint"
-	"github.com/mattn/go-isatty"
 	"github.com/urfave/cli/v3"
 
-	"github.com/grishy/go-avahi-cname/cmd"
+	"github.com/grishy/go-avahi-cname/v3/internal/cmd"
 )
 
 const (
@@ -22,56 +21,37 @@ const (
 	appName          = "go-avahi-cname"
 )
 
-// Version information set during build.
-var (
-	version = "dev"
-	commit  = "none"
-	date    = "unknown"
-)
+// GoReleaser and Nix set version with -ldflags "-X main.version=...".
+// Other builds get the version from Go.
+var version string
 
 func main() {
-	os.Exit(runMain())
-}
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	context.AfterFunc(ctx, func() {
+		// Restore the default handler, so that a second signal stops the program at once.
+		stop()
+		slog.Info("shutting down")
+		time.AfterFunc(forceExitTimeout, func() {
+			slog.Error("shutdown takes too long, stop now")
+			os.Exit(1)
+		})
+	})
 
-func runMain() int {
-	ctx, _ := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
-
-	go handleGracefulShutdown(ctx)
-
-	if err := run(ctx); err != nil {
-		fmt.Println("Error:")
-		fmt.Printf(" > %+v\n", err)
-		return 1
+	if err := newCommand().Run(ctx, os.Args); err != nil {
+		fmt.Fprintln(os.Stderr, "Error:", err)
+		os.Exit(1)
 	}
-
-	// To avoid graceful shutdown timeout
-	return 0
-}
-
-// run starts and configures the CLI application.
-func run(ctx context.Context) error {
-	cli.VersionPrinter = func(_ *cli.Command) {
-		fmt.Print(buildVersion().String())
-	}
-
-	return newCommand().Run(ctx, os.Args)
 }
 
 func newCommand() *cli.Command {
-	return &cli.Command{
+	root := &cli.Command{
 		Name:    appName,
-		Usage:   "Create local domain names using Avahi daemon",
-		Version: version,
-		Description: `A tool that helps you create local domain names for your computer by using the Avahi daemon.
+		Usage:   "Publish mDNS CNAME records for this host through Avahi",
+		Version: appVersion(),
+		Description: `All records point to the host name that Avahi uses, for example myhost.local.
+Avahi must run on this host.
 
-It works in two ways:
-1. Automatic mode (use 'subdomain' command):
-   Any subdomain you try to use (like myapp.computer.local) will automatically point to your computer
-
-2. Manual mode (use 'cname' command):
-   You can create your own domain names that point to your computer and keep them active
-
-Need help? Visit https://github.com/grishy/go-avahi-cname`,
+More information: https://github.com/grishy/go-avahi-cname`,
 		Authors: []any{"Sergei G. <mail@grishy.dev>"},
 		Flags: []cli.Flag{
 			&cli.BoolFlag{
@@ -79,7 +59,6 @@ Need help? Visit https://github.com/grishy/go-avahi-cname`,
 				Aliases: []string{"d"},
 				Usage:   "enable debug logging",
 				Sources: cli.EnvVars("DEBUG"),
-				Value:   false,
 			},
 		},
 		Before: setupLogger,
@@ -88,28 +67,19 @@ Need help? Visit https://github.com/grishy/go-avahi-cname`,
 			cmd.Subdomain(),
 		},
 	}
-}
 
-// handleGracefulShutdown manages graceful shutdown with timeout.
-func handleGracefulShutdown(ctx context.Context) {
-	<-ctx.Done()
-	slog.Info("initiating graceful shutdown...")
-
-	shutdownCtx, cancel := context.WithTimeout(context.Background(), forceExitTimeout)
-
-	// Wait for cleanup or timeout
-	<-shutdownCtx.Done()
-	cancel() // To make linter happy
-
-	if shutdownCtx.Err() == context.DeadlineExceeded {
-		slog.Error("failed to shutdown gracefully, forcing exit")
-		os.Exit(1)
+	// main prints usage errors, so the cli library must not print them too.
+	// Commands do not inherit this setting.
+	for _, c := range append(root.Commands, root) {
+		c.OnUsageError = func(_ context.Context, _ *cli.Command, err error, _ bool) error {
+			return err
+		}
 	}
+	return root
 }
 
-// setupLogger configures the global structured logger with appropriate settings.
 func setupLogger(ctx context.Context, c *cli.Command) (context.Context, error) {
-	w := os.Stdout
+	w := os.Stderr
 	level := slog.LevelInfo
 	if c.Bool("debug") {
 		level = slog.LevelDebug
@@ -118,7 +88,7 @@ func setupLogger(ctx context.Context, c *cli.Command) (context.Context, error) {
 	slog.SetDefault(slog.New(
 		tint.NewTextHandler(w, &tint.Options{
 			Level:      level,
-			NoColor:    !isatty.IsTerminal(w.Fd()),
+			NoColor:    !isTerminal(w),
 			TimeFormat: time.TimeOnly,
 		}),
 	))
@@ -126,13 +96,17 @@ func setupLogger(ctx context.Context, c *cli.Command) (context.Context, error) {
 	return ctx, nil
 }
 
-// buildVersion constructs version information for the application.
-func buildVersion() goversion.Info {
-	return goversion.GetVersionInfo(
-		func(i *goversion.Info) {
-			i.GitCommit = commit
-			i.BuildDate = date
-			i.GitVersion = version
-		},
-	)
+func isTerminal(f *os.File) bool {
+	info, err := f.Stat()
+	return err == nil && info.Mode()&os.ModeCharDevice != 0
+}
+
+func appVersion() string {
+	if version != "" {
+		return version
+	}
+	if info, ok := debug.ReadBuildInfo(); ok {
+		return info.Main.Version
+	}
+	return "(devel)"
 }

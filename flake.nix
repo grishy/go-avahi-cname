@@ -1,5 +1,5 @@
 {
-  description = "Publish CNAME records for the local host over mDNS using Avahi";
+  description = "Publish mDNS CNAME records for this host through Avahi";
 
   inputs = {
     nixpkgs.url = "github:NixOS/nixpkgs/nixos-unstable";
@@ -16,41 +16,32 @@
       system:
       let
         pkgs = nixpkgs.legacyPackages.${system};
-        version = "2.7.0";
+        # The git tag is the release version. A flake build knows only the commit.
+        version = self.shortRev or self.dirtyShortRev or "unknown";
       in
       {
-        packages = {
-          default = (pkgs.buildGoModule.override { go = pkgs.go_1_27; }) {
-            pname = "go-avahi-cname";
-            inherit version;
-
-            src = ./.;
-
-            vendorHash = "sha256-4ZHzgYjwg8ye94hoEMmQibEzbGQb/lilq2PbYPCHyhY=";
-
-            ldflags = [
-              "-s"
-              "-w"
-              "-X main.version=${version}"
-              "-X main.commit=${self.shortRev or "dirty"}"
-              "-X main.date=1970-01-01T00:00:00Z"
-            ];
-
-            meta = {
-              description = "Publish CNAME records pointing to local host over mDNS via Avahi";
-              homepage = "https://github.com/grishy/go-avahi-cname";
-              changelog = "https://github.com/grishy/go-avahi-cname/releases/tag/v${version}";
-              license = pkgs.lib.licenses.mit;
-              # TODO: uncomment after https://github.com/NixOS/nixpkgs/pull/480646 is merged
-              # maintainers = with pkgs.lib.maintainers; [ grishy ];
-              maintainers = [ ];
-              platforms = pkgs.lib.platforms.unix;
-              mainProgram = "go-avahi-cname";
-            };
+        packages.default = pkgs.buildGo127Module {
+          pname = "go-avahi-cname";
+          inherit version;
+          src = ./.;
+          # After a change in go.mod, nix build prints the new hash.
+          vendorHash = "sha256-25mTJ8LJcvB/tA3kYM9TGufshBiAi2YnN/eRZRrGnSk=";
+          ldflags = [
+            "-w"
+            "-s"
+            "-X=main.version=${version}"
+          ];
+          meta = {
+            description = "Publish mDNS CNAME records for this host through Avahi";
+            homepage = "https://github.com/grishy/go-avahi-cname";
+            license = pkgs.lib.licenses.mit;
+            platforms = pkgs.lib.platforms.unix;
+            mainProgram = "go-avahi-cname";
           };
-
-          go-avahi-cname = self.packages.${system}.default;
         };
+
+        # nix flake check builds checks only. This build fails on a stale vendorHash.
+        checks.package = self.packages.${system}.default;
 
         devShells.default = pkgs.mkShell {
           inputsFrom = [ self.packages.${system}.default ];
