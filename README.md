@@ -1,5 +1,8 @@
 <p align="center">
-  <img src="./docs/logo_x3.png" width="350">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="./docs/logo-dark.svg">
+    <img src="./docs/logo-light.svg" alt="go-avahi-cname" width="350">
+  </picture>
    <br />
    <strong>Status: </strong>Maintained
 </p>
@@ -418,7 +421,9 @@ See [CONTRIBUTING.md](./CONTRIBUTING.md) for the checks and the release steps.
 
 ## Logo
 
-A mix of the Go Gopher and the Avahi logo.
+An avahi, a small woolly lemur, in the colour of Go. The ideas come from the
+[Avahi](https://avahi.org) logo and the Go gopher by
+[Renee French](https://go.dev/blog/gopher).
 
 ## License
 
