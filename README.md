@@ -1,16 +1,16 @@
 <p align="center">
-  <img src="./docs/logo_x3.png" width="350">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="./docs/logo-dark.svg">
+    <img src="./docs/logo-light.svg" alt="go-avahi-cname" width="350">
+  </picture>
    <br />
    <strong>Status: </strong>Maintained
 </p>
 
 <p align="center">
   <img src="https://img.shields.io/github/v/tag/grishy/go-avahi-cname" alt="GitHub tag (with filter)">
-  <img src="https://goreportcard.com/badge/github.com/grishy/go-avahi-cname" alt="Go Report Card">
   <img src="https://github.com/grishy/go-avahi-cname/actions/workflows/commit.yml/badge.svg" alt="Build Status">
 </p>
-
-# go-avahi-cname
 
 **Give your Linux machine more names on the local network.**
 
@@ -418,7 +418,9 @@ See [CONTRIBUTING.md](./CONTRIBUTING.md) for the checks and the release steps.
 
 ## Logo
 
-A mix of the Go Gopher and the Avahi logo.
+An avahi, a small woolly lemur, in the colour of Go. The ideas come from the
+[Avahi](https://avahi.org) logo and the Go gopher by
+[Renee French](https://go.dev/blog/gopher).
 
 ## License
 
