@@ -12,8 +12,6 @@
   <img src="https://github.com/grishy/go-avahi-cname/actions/workflows/commit.yml/badge.svg" alt="Build Status">
 </p>
 
-# go-avahi-cname
-
 **Give your Linux machine more names on the local network.**
 
 Your machine is `myhost.local`. With go-avahi-cname, `git.myhost.local`,
